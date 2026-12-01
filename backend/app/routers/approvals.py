@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
-from app.deps import get_current_user, write_audit
+from app.deps import get_current_user, write_audit, SUPER_ADMINS
 from app.models import AccountStatus, Role, User, UserWardAssignment, Ward
 from app.schemas import RejectRequest
 
@@ -63,16 +63,31 @@ def _status_filter(status: str | None) -> str:
 
 @router.get("/pending-count")
 def pending_count(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    if user.role not in {Role.hod, Role.nursing_superintendent}:
+    if user.role not in SUPER_ADMINS:
         return {"count": 0}
-    nurses = db.query(User).filter(User.role == Role.nursing_officer, User.account_status == AccountStatus.pending)
-    if user.role == Role.hod:
-        if not user.department:
-            return {"count": 0}
-        nurses = nurses.filter(User.department == user.department)
-        return {"count": nurses.count()}
-    admins = db.query(User).filter(User.role == Role.hod, User.account_status == AccountStatus.pending).count()
-    return {"count": admins + nurses.count()}
+    count = db.query(User).filter(User.account_status == AccountStatus.pending, User.role != Role.super_admin).count()
+    return {"count": count}
+
+
+@router.get("/queue")
+def list_queue(
+    status: str = AccountStatus.pending,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if user.role not in SUPER_ADMINS:
+        raise HTTPException(403, "Only the Super Admin can review sign-up requests")
+    st = _status_filter(status)
+    rows = (
+        db.query(User)
+        .options(joinedload(User.ward_assignments))
+        .filter(User.role != Role.super_admin, User.account_status == st)
+        .order_by(User.created_at.desc())
+        .all()
+    )
+    rows = _filter_search(rows, q)
+    return {"status": st, "count": len(rows), "items": [_out(db, u) for u in rows]}
 
 
 @router.get("/admins")
@@ -82,8 +97,8 @@ def list_admin_requests(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if user.role != Role.nursing_superintendent:
-        raise HTTPException(403, "Only the Super Admin can review department admins")
+    if user.role not in SUPER_ADMINS:
+        raise HTTPException(403, "Only the Super Admin can review sign-up requests")
     st = _status_filter(status)
     rows = (
         db.query(User)
@@ -103,16 +118,12 @@ def list_nurse_requests(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if user.role not in {Role.hod, Role.nursing_superintendent}:
-        raise HTTPException(403, "Insufficient permissions")
+    if user.role not in SUPER_ADMINS:
+        raise HTTPException(403, "Only the Super Admin can review sign-up requests")
     st = _status_filter(status)
     query = db.query(User).options(joinedload(User.ward_assignments)).filter(
         User.role == Role.nursing_officer, User.account_status == st
     )
-    if user.role == Role.hod:
-        if not user.department:
-            return {"status": st, "count": 0, "items": []}
-        query = query.filter(User.department == user.department)
     rows = query.order_by(User.created_at.desc()).all()
     if q and q.strip():
         needle = q.strip().lower()
@@ -145,28 +156,21 @@ def approve_request(
     target = _load_target(db, user_id)
     if target.account_status != AccountStatus.pending:
         raise HTTPException(400, "This request is not pending")
-    if target.role == Role.hod:
-        if user.role != Role.nursing_superintendent:
-            raise HTTPException(403, "Only the Super Admin can approve department admins")
-    elif target.role == Role.nursing_officer:
-        if user.role == Role.hod:
-            if not user.department or target.department != user.department:
-                raise HTTPException(403, "You can only approve nurses in your department")
-        elif user.role != Role.nursing_superintendent:
-            raise HTTPException(403, "Insufficient permissions")
-        if target.requested_ward_id:
-            exists = (
-                db.query(UserWardAssignment)
-                .filter(
-                    UserWardAssignment.user_id == target.id,
-                    UserWardAssignment.ward_id == target.requested_ward_id,
-                )
-                .first()
-            )
-            if not exists:
-                db.add(UserWardAssignment(user_id=target.id, ward_id=target.requested_ward_id))
-    else:
+    if user.role not in SUPER_ADMINS:
+        raise HTTPException(403, "Only the Super Admin can approve access")
+    if target.role == Role.super_admin:
         raise HTTPException(400, "This account is not a sign-up request")
+    if target.requested_ward_id:
+        exists = (
+            db.query(UserWardAssignment)
+            .filter(
+                UserWardAssignment.user_id == target.id,
+                UserWardAssignment.ward_id == target.requested_ward_id,
+            )
+            .first()
+        )
+        if not exists:
+            db.add(UserWardAssignment(user_id=target.id, ward_id=target.requested_ward_id))
 
     target.account_status = AccountStatus.approved
     target.is_active = True
@@ -188,16 +192,9 @@ def reject_request(
     target = _load_target(db, user_id)
     if target.account_status != AccountStatus.pending:
         raise HTTPException(400, "This request is not pending")
-    if target.role == Role.hod:
-        if user.role != Role.nursing_superintendent:
-            raise HTTPException(403, "Only the Super Admin can reject department admins")
-    elif target.role == Role.nursing_officer:
-        if user.role == Role.hod:
-            if not user.department or target.department != user.department:
-                raise HTTPException(403, "You can only reject nurses in your department")
-        elif user.role != Role.nursing_superintendent:
-            raise HTTPException(403, "Insufficient permissions")
-    else:
+    if user.role not in SUPER_ADMINS:
+        raise HTTPException(403, "Only the Super Admin can reject access")
+    if target.role == Role.super_admin:
         raise HTTPException(400, "This account is not a sign-up request")
 
     target.account_status = AccountStatus.rejected

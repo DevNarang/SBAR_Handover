@@ -430,7 +430,7 @@ def test_admin_create_officer_and_ward_then_sbar(client):
 
 def test_reports_and_audit_after_signoff(client):
     day = "2026-11-06"
-    sv, _ns, anjali, rohan, s2, anjali_u, _ru = setup_s2(client, day)
+    sv, ns, anjali, rohan, s2, anjali_u, _ru = setup_s2(client, day)
     adm = admit(client, sv, s2["id"], "S2-AUD", "Audit Patient")
     hid = start_and_fill(client, anjali, adm, "morning", day)
     assert client.post(f"/handovers/{hid}/submit", headers=anjali).status_code == 200
@@ -446,11 +446,12 @@ def test_reports_and_audit_after_signoff(client):
         },
     )
     assert rec.status_code == 200, rec.text
-    reports = client.get("/reports/compliance", headers=sv)
+    assert client.get("/reports/compliance", headers=sv).status_code == 403
+    reports = client.get("/reports/compliance", headers=ns)
     assert reports.status_code == 200, reports.text
     names = {w["name"] for w in reports.json()["wards"]}
     assert "Surgical Ward 1" in names and "Surgical Ward 2" in names
-    logs = client.get("/audit", headers=sv).json()
+    logs = client.get("/audit", headers=ns).json()
     actions = {row["action"] for row in logs}
     assert {"login", "submit", "signoff", "assign_shift"} <= actions
     protocols = client.get("/protocols", headers=anjali)

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, downloadFile, type Ward } from "../api";
+import { api, ASSIGNER_ROLES, HOSPITAL_WIDE_ROLES, downloadFile, type Ward } from "../api";
 import { useAuth } from "../auth";
 import { notify, notifyError } from "../notify";
 
@@ -18,7 +18,7 @@ type Admission = {
 
 export default function Patients() {
   const { user } = useAuth();
-  const pickDeptFirst = ["nursing_superintendent", "medical_superintendent", "nursing_supervisor"].includes(user?.role || "");
+  const pickDeptFirst = HOSPITAL_WIDE_ROLES.includes(user?.role || "");
   const [patients, setPatients] = useState<Patient[]>([]);
   const [admissions, setAdmissions] = useState<Admission[]>([]);
   const [wards, setWards] = useState<Ward[]>([]);
@@ -28,7 +28,7 @@ export default function Patients() {
   const [shift, setShift] = useState({ shift_type: "morning", shift_date: "" });
   const [officersByWard, setOfficersByWard] = useState<Record<number, { id: number; full_name: string }[]>>({});
   const [assigned, setAssigned] = useState<Record<number, number | null>>({});
-  const canAssign = ["hod", "nursing_supervisor", "medical_superintendent", "nursing_superintendent"].includes(user?.role || "");
+  const canAssign = ASSIGNER_ROLES.includes(user?.role || "");
 
   const departments = useMemo(() => {
     const names = new Set<string>();

@@ -23,12 +23,20 @@ from app.security import decode_token
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
+SUPER_ADMINS = {Role.super_admin}
 SUPERINTENDENTS = {Role.medical_superintendent, Role.nursing_superintendent}
-REVIEWERS = SUPERINTENDENTS | {Role.hod, Role.nursing_supervisor}
-ADMINS = SUPERINTENDENTS
-HOSPITAL_WIDE = SUPERINTENDENTS | {Role.nursing_supervisor}
-PATIENT_ASSIGNERS = {Role.hod, Role.nursing_supervisor, Role.medical_superintendent, Role.nursing_superintendent}
-ASSIGNABLE_ROLES = {Role.nursing_officer, Role.hod, Role.nursing_supervisor, Role.medical_superintendent}
+REVIEWERS = SUPER_ADMINS | SUPERINTENDENTS | {Role.hod, Role.nursing_supervisor}
+ADMINS = SUPER_ADMINS | SUPERINTENDENTS
+HOSPITAL_WIDE = SUPER_ADMINS | SUPERINTENDENTS | {Role.nursing_supervisor}
+PATIENT_ASSIGNERS = ADMINS | {Role.hod, Role.nursing_supervisor}
+ASSIGNABLE_ROLES = {
+    Role.nursing_officer,
+    Role.hod,
+    Role.nursing_supervisor,
+    Role.medical_superintendent,
+    Role.nursing_superintendent,
+}
+TOP_VIEWERS = SUPER_ADMINS | SUPERINTENDENTS | {Role.hod}
 
 
 def current_shift(now: datetime | None = None) -> tuple[ShiftType, date]:

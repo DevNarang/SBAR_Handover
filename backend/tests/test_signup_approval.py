@@ -27,7 +27,7 @@ def test_pending_admin_cannot_use_portal(client):
     assert client.get("/wards").status_code in (401, 403)
 
 
-def test_super_admin_approves_admin_then_admin_approves_nurse(client):
+def test_super_admin_approves_admin_and_nurse(client):
     sa = login(client, SUPER_ADMIN_EMAIL)
     if sa.status_code != 200:
         sa = login(client, "nursing.super@hospital.local")
@@ -85,11 +85,12 @@ def test_super_admin_approves_admin_then_admin_approves_nurse(client):
     oh = {"Authorization": f"Bearer {other.json()['access_token']}"}
     forbidden = client.post(f"/approvals/{nid}/approve", headers=oh)
     assert forbidden.status_code == 403
+    assert client.get("/approvals/nurses?status=pending", headers=ah).status_code == 403
 
-    nurses = client.get("/approvals/nurses?status=pending", headers=ah)
-    assert nurses.status_code == 200
-    assert any(item["id"] == nid for item in nurses.json()["items"])
-    assert client.post(f"/approvals/{nid}/approve", headers=ah).status_code == 200
+    queue = client.get("/approvals/queue?status=pending", headers=headers)
+    assert queue.status_code == 200, queue.text
+    assert any(item["id"] == nid for item in queue.json()["items"])
+    assert client.post(f"/approvals/{nid}/approve", headers=headers).status_code == 200
     nurse_login = login(client, "onc.nurse@example.com")
     assert nurse_login.status_code == 200, nurse_login.text
     nh = {"Authorization": f"Bearer {nurse_login.json()['access_token']}"}
@@ -179,3 +180,84 @@ def test_reset_password_from_login_identifiers(client):
         },
     )
     assert restore.status_code == 200, restore.text
+
+
+def test_signup_senior_roles_wait_for_super_admin(client):
+    ms = client.post(
+        "/auth/signup",
+        json={
+            "kind": "medical_superintendent",
+            "full_name": "MS Signup",
+            "employee_id": "MS-900",
+            "email": "ms.signup@example.com",
+            "mobile": "9000000090",
+            "password": DEMO_PASSWORD,
+            "confirm_password": DEMO_PASSWORD,
+            "designation": "Medical Superintendent",
+        },
+    )
+    assert ms.status_code == 200, ms.text
+    assert ms.json()["queue"] == "super_admin"
+    sv = client.post(
+        "/auth/signup",
+        json={
+            "kind": "duty_doctor",
+            "full_name": "Duty Doctor Signup",
+            "employee_id": "DD-900",
+            "email": "dd.signup@example.com",
+            "mobile": "9000000091",
+            "password": DEMO_PASSWORD,
+            "confirm_password": DEMO_PASSWORD,
+            "department": "Surgical",
+        },
+    )
+    assert sv.status_code == 200, sv.text
+    blocked = client.post(
+        "/auth/signup",
+        json={
+            "kind": "super_admin",
+            "full_name": "Nope",
+            "employee_id": "SA-900",
+            "email": "sa.signup@example.com",
+            "mobile": "9000000092",
+            "password": DEMO_PASSWORD,
+            "confirm_password": DEMO_PASSWORD,
+        },
+    )
+    assert blocked.status_code == 400
+
+
+def test_nurse_cannot_open_audit_reports_notifications(client):
+    nurse = login(client, "nurse.s1@hospital.local")
+    nh = {"Authorization": f"Bearer {nurse.json()['access_token']}"}
+    assert client.get("/audit", headers=nh).status_code == 403
+    assert client.get("/reports/compliance", headers=nh).status_code == 403
+    assert client.get("/reports/ai", headers=nh).status_code == 403
+    assert client.get("/notifications", headers=nh).status_code == 403
+
+
+def test_remove_user_requires_confirmation_and_locks_super_admin(client):
+    sa = login(client, "nursing.super@hospital.local")
+    headers = {"Authorization": f"Bearer {sa.json()['access_token']}"}
+    users = client.get("/users", headers=headers).json()
+    super_id = next(u["id"] for u in users if u["role"] == "super_admin")
+    assert client.delete(f"/users/{super_id}?confirmation=Remove", headers=headers).status_code == 403
+    created = client.post(
+        "/users",
+        headers=headers,
+        json={
+            "email": "to.remove@example.com",
+            "employee_id": "RM900",
+            "full_name": "Soon Gone",
+            "password": DEMO_PASSWORD,
+            "role": "nursing_officer",
+            "ward_ids": [],
+        },
+    )
+    assert created.status_code == 200, created.text
+    uid = created.json()["id"]
+    assert client.delete(f"/users/{uid}", headers=headers).status_code == 400
+    assert client.delete(f"/users/{uid}?confirmation=Remove", headers=headers).status_code == 200
+    leftover = {u["id"] for u in client.get("/users", headers=headers).json()}
+    assert uid not in leftover
+    assert not any(u["employee_id"] == "REMOVED" for u in client.get("/users", headers=headers).json())

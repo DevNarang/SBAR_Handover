@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
-import { api, ROLE_LABEL, type User, type Ward } from "../api";
+import { ADMIN_MANAGER_ROLES, ASSIGNABLE_ROLES, ROLE_LABEL, api, type User, type Ward } from "../api";
 import { useAuth } from "../auth";
 import PasswordField from "../PasswordField";
 import { notify, notifyError } from "../notify";
 
-const ASSIGNABLE = ["nursing_officer", "hod", "nursing_supervisor", "medical_superintendent"];
-
 export default function Admin() {
   const { user } = useAuth();
   const isHod = user?.role === "hod";
-  const canManage = user?.role === "nursing_superintendent" || user?.role === "medical_superintendent";
+  const canManage = ADMIN_MANAGER_ROLES.includes(user?.role || "");
   const [users, setUsers] = useState<User[]>([]);
   const [wards, setWards] = useState<Ward[]>([]);
   const [wardName, setWardName] = useState("");
   const [dept, setDept] = useState(user?.department || "");
   const [error, setError] = useState("");
+  const [removing, setRemoving] = useState<User | null>(null);
+  const [removeText, setRemoveText] = useState("");
   const [form, setForm] = useState({
     email: "",
     employee_id: "",
@@ -43,7 +43,7 @@ export default function Admin() {
         <h2>{isHod ? "Department wards" : "Hospital admin"}</h2>
       </div>
       <div className="grid cards">
-        {!isHod && (
+        {canManage && (
           <form
             className="card"
             onSubmit={async (e) => {
@@ -72,11 +72,9 @@ export default function Admin() {
             <div className="field">
               <label>Role</label>
               <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                {Object.entries(ROLE_LABEL)
-                  .filter(([k]) => ASSIGNABLE.includes(k))
-                  .map(([k, v]) => (
+                {ASSIGNABLE_ROLES.map((k) => (
                   <option key={k} value={k}>
-                    {v}
+                    {ROLE_LABEL[k]}
                   </option>
                 ))}
               </select>
@@ -126,7 +124,7 @@ export default function Admin() {
           <h3>Create ward</h3>
           <p className="muted">
             {isHod
-              ? "Nurses in your department can pick this ward when they sign up. Then you approve them and roster the shift."
+              ? "Nurses in your department can pick this ward when they sign up. Then Super Admin approves them and you roster the shift."
               : "Department Admins and nurses use the department tag to find this ward."}
           </p>
           <div className="field">
@@ -158,7 +156,7 @@ export default function Admin() {
                   <th>Name</th>
                   <th>Role</th>
                   <th>Email</th>
-                  <th>Active</th>
+                  <th>Status</th>
                   {canManage && <th></th>}
                 </>
               )}
@@ -174,65 +172,113 @@ export default function Admin() {
                   </tr>
                 ))
               : users.map((u) => {
-                  const locked = u.role === "nursing_superintendent";
+                  const locked = u.role === "super_admin";
                   return (
-                  <tr key={u.id}>
-                    <td>{u.full_name}</td>
-                    <td>
-                      {canManage && !locked ? (
-                        <select
-                          value={u.role}
-                          onChange={async (e) => {
-                            try {
-                              await api.patch(`/users/${u.id}`, { role: e.target.value });
-                              notify("Role updated", `${u.full_name} is now ${ROLE_LABEL[e.target.value]}.`);
-                              await load();
-                            } catch (err) {
-                              notifyError("Could not change role", err instanceof Error ? err.message : "Try again.");
-                            }
-                          }}
-                        >
-                          {ASSIGNABLE.map((role) => (
-                            <option key={role} value={role}>
-                              {ROLE_LABEL[role]}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        ROLE_LABEL[u.role]
+                    <tr key={u.id}>
+                      <td>{u.full_name}</td>
+                      <td>
+                        {canManage && !locked ? (
+                          <select
+                            value={u.role}
+                            onChange={async (e) => {
+                              try {
+                                await api.patch(`/users/${u.id}`, { role: e.target.value });
+                                notify("Role updated", `${u.full_name} is now ${ROLE_LABEL[e.target.value]}.`);
+                                await load();
+                              } catch (err) {
+                                notifyError("Could not change role", err instanceof Error ? err.message : "Try again.");
+                              }
+                            }}
+                          >
+                            {ASSIGNABLE_ROLES.map((role) => (
+                              <option key={role} value={role}>
+                                {ROLE_LABEL[role]}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          ROLE_LABEL[u.role] || u.role
+                        )}
+                      </td>
+                      <td>{u.email}</td>
+                      <td>
+                        {canManage && !locked ? (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={async () => {
+                              try {
+                                await api.patch(`/users/${u.id}`, { is_active: !u.is_active });
+                                notify(u.is_active ? "User deactivated" : "User activated", u.full_name);
+                                await load();
+                              } catch (err) {
+                                notifyError("Could not update user", err instanceof Error ? err.message : "Try again.");
+                              }
+                            }}
+                          >
+                            {u.is_active ? "Deactive" : "Activate"}
+                          </button>
+                        ) : locked ? (
+                          "Locked"
+                        ) : u.is_active ? (
+                          "Active"
+                        ) : (
+                          "Deactive"
+                        )}
+                      </td>
+                      {canManage && (
+                        <td>
+                          {locked ? (
+                            "Super Admin"
+                          ) : (
+                            <button type="button" className="btn" onClick={() => { setRemoving(u); setRemoveText(""); }}>
+                              Remove User
+                            </button>
+                          )}
+                        </td>
                       )}
-                    </td>
-                    <td>{u.email}</td>
-                    <td>
-                      {canManage && !locked ? (
-                        <input
-                          type="checkbox"
-                          checked={u.is_active}
-                          onChange={async (e) => {
-                            try {
-                              await api.patch(`/users/${u.id}`, { is_active: e.target.checked });
-                              notify(e.target.checked ? "User activated" : "User deactivated", u.full_name);
-                              await load();
-                            } catch (err) {
-                              notifyError("Could not update user", err instanceof Error ? err.message : "Try again.");
-                            }
-                          }}
-                        />
-                      ) : locked ? (
-                        "Locked"
-                      ) : u.is_active ? (
-                        "Yes"
-                      ) : (
-                        "No"
-                      )}
-                    </td>
-                    {canManage && <td>{locked ? "Super Admin" : ""}</td>}
-                  </tr>
+                    </tr>
                   );
                 })}
           </tbody>
         </table>
       </div>
+      {removing && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="card" style={{ maxWidth: 420, margin: "12vh auto" }}>
+            <h3>Remove {removing.full_name}?</h3>
+            <p className="muted">
+              This permanently deletes the login. Past handovers stay, with the author shown as Removed user. Type <strong>Remove</strong> to confirm.
+            </p>
+            <div className="field">
+              <label>Confirmation</label>
+              <input value={removeText} onChange={(e) => setRemoveText(e.target.value)} placeholder="Remove" />
+            </div>
+            <div className="inline">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={removeText !== "Remove"}
+                onClick={async () => {
+                  try {
+                    await api.delete(`/users/${removing.id}?confirmation=Remove`);
+                    notify("User removed", `${removing.full_name} can no longer sign in.`);
+                    setRemoving(null);
+                    await load();
+                  } catch (err) {
+                    notifyError("Could not remove user", err instanceof Error ? err.message : "Try again.");
+                  }
+                }}
+              >
+                Permanently delete
+              </button>
+              <button type="button" className="btn" onClick={() => setRemoving(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

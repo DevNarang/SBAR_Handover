@@ -104,7 +104,7 @@ export default function Dashboard() {
               <dd>
                 {user.ward_names?.length
                   ? user.ward_names.join(", ")
-                  : ["nursing_superintendent", "medical_superintendent", "nursing_supervisor"].includes(user.role)
+                  : ["super_admin", "nursing_superintendent", "medical_superintendent", "nursing_supervisor"].includes(user.role)
                     ? "All wards"
                     : "None assigned"}
               </dd>

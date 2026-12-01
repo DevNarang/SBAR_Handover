@@ -261,3 +261,8 @@ class ProtocolIn(BaseModel):
 class AiSummaryIn(BaseModel):
     handover_id: int | None = None
     payload: dict = Field(default_factory=dict)
+
+
+class AiApplyIn(BaseModel):
+    handover_id: int
+    corrected: bool = False

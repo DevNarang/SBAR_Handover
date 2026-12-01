@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "./auth";
-import { api, ROLE_LABEL } from "./api";
+import { api, HOSPITAL_WIDE_ROLES, ROLE_LABEL, TOP_VIEWER_ROLES } from "./api";
 
 type NavItem = { to: string; label: string; roles: string[] | null };
 
@@ -10,22 +10,22 @@ const TOP_LINKS: NavItem[] = [
 ];
 
 const WORK_LINKS: NavItem[] = [
-  { to: "/notifications", label: "Notifications", roles: null },
+  { to: "/notifications", label: "Notifications", roles: TOP_VIEWER_ROLES },
   { to: "/ward", label: "Ward board", roles: null },
-  { to: "/roster", label: "Shift roster", roles: ["hod", "nursing_superintendent", "medical_superintendent", "nursing_supervisor"] },
+  { to: "/roster", label: "Shift roster", roles: ["hod", ...HOSPITAL_WIDE_ROLES] },
   { to: "/patients", label: "Patients", roles: null },
   { to: "/escalations", label: "Escalations", roles: null },
   { to: "/tasks", label: "Tasks", roles: null },
   { to: "/protocols", label: "Protocols", roles: null },
-  { to: "/reports", label: "Reports", roles: ["hod", "nursing_superintendent", "medical_superintendent", "nursing_supervisor"] },
+  { to: "/reports", label: "Reports", roles: TOP_VIEWER_ROLES },
 ];
 
 const TAIL_LINKS: NavItem[] = [
-  { to: "/approvals", label: "Approvals", roles: ["hod", "nursing_superintendent"] },
-  { to: "/audit", label: "Audit", roles: ["hod", "nursing_superintendent", "medical_superintendent", "nursing_supervisor"] },
+  { to: "/approvals", label: "Approvals", roles: ["super_admin"] },
+  { to: "/audit", label: "Audit", roles: TOP_VIEWER_ROLES },
   { to: "/admin", label: "Wards", roles: ["hod"] },
   { to: "/account", label: "Profile", roles: null },
-  { to: "/admin", label: "Admin", roles: ["nursing_superintendent", "medical_superintendent", "nursing_supervisor"] },
+  { to: "/admin", label: "Admin", roles: HOSPITAL_WIDE_ROLES },
 ];
 
 function visibleLinks(items: NavItem[], role: string) {
@@ -72,7 +72,7 @@ export default function Layout() {
       try {
         const notes = await api.get<{ count: number }>("/notifications/unread-count");
         let approvals = 0;
-        if (user?.role === "nursing_superintendent" || user?.role === "hod") {
+        if (user?.role === "super_admin") {
           const pending = await api.get<{ count: number }>("/approvals/pending-count");
           approvals = pending.count;
         }

@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.clock import now as ist_now
 from app.database import get_db
-from app.deps import get_current_user
+
+from app.deps import get_current_user, TOP_VIEWERS
 from app.events import record_event
 from app.models import Notification, NotificationRead, Task, TaskStatus, User
 from app.pdf_reports import notifications_pdf
@@ -71,6 +72,8 @@ def _rows(db: Session, user: User, patient_id: int | None, ward_id: int | None) 
 
 @router.get("/notifications/unread-count")
 def unread_count(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if user.role not in TOP_VIEWERS:
+        return {"count": 0}
     ensure_task_due(db)
     total = db.query(func.count(Notification.id)).scalar() or 0
     read = (
@@ -86,6 +89,8 @@ def list_notifications(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    if user.role not in TOP_VIEWERS:
+        raise HTTPException(403, "Notifications are limited to Super Admin, Medical Superintendent, Nursing Superintendent, and Department Admin")
     return _rows(db, user, patient_id, ward_id)
 
 
@@ -116,6 +121,8 @@ def download_notifications(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    if user.role not in TOP_VIEWERS:
+        raise HTTPException(403, "Notifications are limited to Super Admin, Medical Superintendent, Nursing Superintendent, and Department Admin")
     payload = notifications_pdf(_rows(db, user, patient_id, ward_id))
     return Response(
         content=payload,

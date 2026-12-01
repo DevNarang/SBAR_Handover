@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
+from fastapi.responses import Response
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 
@@ -27,7 +28,7 @@ from app.models import (
     Ward,
     UserWardAssignment,
 )
-from app.schemas import EscalationIn, EscalationUpdate, TaskIn, TaskUpdate, SignoffIn, AiSummaryIn
+from app.schemas import EscalationIn, EscalationUpdate, TaskIn, TaskUpdate, SignoffIn, AiSummaryIn, AiApplyIn
 from app.deps import (
     get_current_user,
     assert_ward_access,
@@ -39,6 +40,8 @@ from app.deps import (
     ward_filter,
     REVIEWERS,
     SUPERINTENDENTS,
+    SUPER_ADMINS,
+    TOP_VIEWERS,
     list_shift_assignments,
     nurse_can_write_patient,
     get_patient_assignment,
@@ -328,7 +331,7 @@ def update_escalation(
         e.severity = EscalationSeverity.critical
         sup = (
             db.query(User)
-            .filter(User.role == Role.nursing_superintendent, User.is_active.is_(True))
+            .filter(User.role.in_([Role.super_admin, Role.nursing_superintendent]), User.is_active.is_(True))
             .first()
         )
         if sup:
@@ -520,8 +523,93 @@ def compliance(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    if user.role not in TOP_VIEWERS:
+        raise HTTPException(403, "Ward reports are limited to Super Admin, Medical Superintendent, Nursing Superintendent, and Department Admin")
     data = dashboard(db, user)
     return {"wards": data["wards"], "shift_type": data["shift_type"], "shift_date": data["shift_date"]}
+
+
+@router.get("/guides/tasks.pdf")
+def tasks_guide(
+    user: User = Depends(get_current_user),
+):
+    from app.pdf_reports import tasks_guide_pdf
+
+    payload = tasks_guide_pdf()
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="tasks-guide.pdf"'},
+    )
+
+
+@router.get("/wards/{ward_id}/report.pdf")
+def ward_shift_report(
+    ward_id: int,
+    shift_type: ShiftType | None = None,
+    shift_date: date | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from app.pdf_reports import ward_handover_pdf
+    from app.routers.handovers import _load, handover_pdf_extras, serialize
+
+    assert_ward_access(db, user, ward_id)
+    st, sd = current_shift()
+    shift_type = shift_type or st
+    shift_date = shift_date or sd
+    ward = db.get(Ward, ward_id)
+    if not ward:
+        raise HTTPException(404, "Ward not found")
+    admissions = (
+        db.query(Admission)
+        .options(joinedload(Admission.patient), joinedload(Admission.ward))
+        .filter(Admission.ward_id == ward_id, Admission.status == AdmissionStatus.active)
+        .order_by(Admission.bed_number)
+        .all()
+    )
+    handovers = (
+        db.query(Handover)
+        .filter(
+            Handover.admission_id.in_([a.id for a in admissions] or [0]),
+            Handover.shift_type == shift_type,
+            Handover.shift_date == shift_date,
+        )
+        .all()
+    )
+    by_adm = {h.admission_id: h for h in handovers}
+    patients = []
+    for a in admissions:
+        h = by_adm.get(a.id)
+        if not h:
+            continue
+        loaded = _load(db, h.id)
+        if not loaded:
+            continue
+        extras = handover_pdf_extras(db, loaded)
+        patients.append({**serialize(loaded, user, db), "extras": extras})
+    signoff = (
+        db.query(WardShiftSignoff)
+        .options(joinedload(WardShiftSignoff.signed_by))
+        .filter(
+            WardShiftSignoff.ward_id == ward_id,
+            WardShiftSignoff.shift_type == shift_type,
+            WardShiftSignoff.shift_date == shift_date,
+        )
+        .first()
+    )
+    payload = ward_handover_pdf(
+        {
+            "shift_date": str(shift_date),
+            "shift_type": shift_type.value,
+            "ward_name": ward.name,
+            "received_by": signoff.signed_by.full_name if signoff and signoff.signed_by else None,
+            "admission": {"ward_name": ward.name},
+        },
+        patients,
+    )
+    filename = f"ward-{ward.name}-{shift_date}.pdf".replace(" ", "-")
+    return Response(content=payload, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/audit")
@@ -532,8 +620,8 @@ def audit(
     user: User = Depends(get_current_user),
 ):
     q = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(500)
-    if user.role not in SUPERINTENDENTS | {Role.hod, Role.nursing_supervisor}:
-        q = q.filter(AuditLog.user_id == user.id)
+    if user.role not in TOP_VIEWERS:
+        raise HTTPException(403, "Audit is limited to Super Admin, Medical Superintendent, Nursing Superintendent, and Department Admin")
     if entity_type:
         q = q.filter(AuditLog.entity_type == entity_type)
     if entity_id:
@@ -585,6 +673,48 @@ def ai_summary(
     db.commit()
     write_audit(db, user, "ai_summary", "handover", body.handover_id, request=None)
     return {"draft": text, "provider": provider}
+
+
+@router.post("/ai/apply")
+def ai_apply(
+    body: AiApplyIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    h = db.get(Handover, body.handover_id)
+    if not h:
+        raise HTTPException(404, "Handover not found")
+    assert_ward_access(db, user, h.admission.ward_id)
+    db.add(
+        AiUsageLog(
+            user_id=user.id,
+            handover_id=body.handover_id,
+            feature="summary_corrected" if body.corrected else "summary_applied",
+        )
+    )
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/reports/ai")
+def ai_usage_report(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if user.role not in TOP_VIEWERS:
+        raise HTTPException(403, "AI reports are limited to Super Admin, Medical Superintendent, Nursing Superintendent, and Department Admin")
+    rows = db.query(AiUsageLog.feature, func.count(AiUsageLog.id)).group_by(AiUsageLog.feature).all()
+    counts = {feature: count for feature, count in rows}
+    generated = counts.get("summary", 0)
+    applied = counts.get("summary_applied", 0)
+    corrected = counts.get("summary_corrected", 0)
+    return {
+        "generated": generated,
+        "applied": applied,
+        "corrected": corrected,
+        "override_rate": round(100 * corrected / generated, 1) if generated else 0,
+        "use_rate": round(100 * (applied + corrected) / generated, 1) if generated else 0,
+    }
 
 
 @router.post("/ai/voice")

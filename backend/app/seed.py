@@ -775,7 +775,7 @@ def seed_test_hospital(db: Session, *, include_census: bool = True) -> None:
 
 def _ensure_super_admin(db: Session) -> None:
     password = (settings.super_admin_password or "").strip()
-    ns = db.query(User).filter(User.role == Role.nursing_superintendent).order_by(User.id).first()
+    ns = db.query(User).filter(User.role == Role.super_admin).order_by(User.id).first()
     legacy = (
         db.query(User)
         .filter(User.email.in_(SUPER_ADMIN_LEGACY_EMAILS | {SUPER_ADMIN_EMAIL}))
@@ -792,7 +792,7 @@ def _ensure_super_admin(db: Session) -> None:
             employee_id=SUPER_ADMIN_EMPLOYEE_ID,
             full_name=SUPER_ADMIN_NAME,
             password_hash=hash_password(password),
-            role=Role.nursing_superintendent,
+            role=Role.super_admin,
             designation="Super Admin",
             account_status=AccountStatus.approved,
             is_active=True,
@@ -805,7 +805,7 @@ def _ensure_super_admin(db: Session) -> None:
     ns.employee_id = SUPER_ADMIN_EMPLOYEE_ID
     if password:
         ns.password_hash = hash_password(password)
-    ns.role = Role.nursing_superintendent
+    ns.role = Role.super_admin
     ns.account_status = AccountStatus.approved
     ns.is_active = True
     ns.designation = ns.designation or "Super Admin"
@@ -984,7 +984,7 @@ def _seed_core(db: Session) -> None:
             employee_id="NS001",
             full_name="Matron Priya Shah",
             password_hash=hash_password(DEMO_PASSWORD),
-            role=Role.nursing_superintendent,
+            role=Role.super_admin,
             account_status=AccountStatus.approved,
             is_active=True,
         ),

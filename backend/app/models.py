@@ -23,6 +23,7 @@ from app.database import Base
 
 
 class Role(str, enum.Enum):
+    super_admin = "super_admin"
     medical_superintendent = "medical_superintendent"
     nursing_superintendent = "nursing_superintendent"
     hod = "hod"

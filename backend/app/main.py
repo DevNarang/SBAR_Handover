@@ -63,6 +63,43 @@ def migrate_schema() -> None:
             )
             conn.execute(text("DROP TABLE shift_assignments"))
             conn.execute(text("ALTER TABLE shift_assignments_new RENAME TO shift_assignments"))
+        users_sql = conn.execute(text("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'")).scalar() or ""
+        if users_sql and "super_admin" not in users_sql and "CHECK" in users_sql.upper():
+            conn.execute(text("PRAGMA foreign_keys=OFF"))
+            conn.execute(text("ALTER TABLE users RENAME TO users_old_role"))
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE users (
+                        id INTEGER PRIMARY KEY,
+                        email VARCHAR(255) NOT NULL,
+                        employee_id VARCHAR(64) NOT NULL,
+                        full_name VARCHAR(255) NOT NULL,
+                        password_hash VARCHAR(255) NOT NULL,
+                        role VARCHAR(64) NOT NULL,
+                        department VARCHAR(128),
+                        mobile VARCHAR(32),
+                        designation VARCHAR(128),
+                        account_status VARCHAR(32),
+                        rejection_reason TEXT,
+                        requested_ward_id INTEGER,
+                        is_active BOOLEAN,
+                        created_at DATETIME
+                    )
+                    """
+                )
+            )
+            old_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(users_old_role)")).fetchall()]
+            copy = [c for c in [
+                "id", "email", "employee_id", "full_name", "password_hash", "role", "department",
+                "mobile", "designation", "account_status", "rejection_reason", "requested_ward_id",
+                "is_active", "created_at",
+            ] if c in old_cols]
+            conn.execute(text(f"INSERT INTO users ({', '.join(copy)}) SELECT {', '.join(copy)} FROM users_old_role"))
+            conn.execute(text("DROP TABLE users_old_role"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_employee_id ON users (employee_id)"))
+            conn.execute(text("PRAGMA foreign_keys=ON"))
 
 
 @asynccontextmanager

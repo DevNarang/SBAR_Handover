@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 
+type WardRow = { name: string; completion_pct: number; signed_off: boolean; critical: number };
+type AiStats = { generated: number; applied: number; corrected: number; override_rate: number; use_rate: number };
+
 export default function Reports() {
-  const [data, setData] = useState<{ wards: { name: string; completion_pct: number; signed_off: boolean; critical: number }[]; shift_type: string; shift_date: string } | null>(null);
+  const [data, setData] = useState<{ wards: WardRow[]; shift_type: string; shift_date: string } | null>(null);
+  const [ai, setAi] = useState<AiStats | null>(null);
   useEffect(() => {
-    api.get<{ wards: { name: string; completion_pct: number; signed_off: boolean; critical: number }[]; shift_type: string; shift_date: string }>("/reports/compliance").then(setData);
+    api.get<{ wards: WardRow[]; shift_type: string; shift_date: string }>("/reports/compliance").then(setData);
+    api.get<AiStats>("/reports/ai").then(setAi);
   }, []);
   return (
     <>
@@ -19,6 +24,27 @@ export default function Reports() {
           Print / PDF
         </button>
       </div>
+      {ai && (
+        <div className="grid stats" style={{ marginBottom: 18 }}>
+          <div className="card">
+            <h3>AI drafts generated</h3>
+            <div className="stat">{ai.generated}</div>
+          </div>
+          <div className="card">
+            <h3>Used as generated</h3>
+            <div className="stat">{ai.applied}</div>
+          </div>
+          <div className="card">
+            <h3>Corrected before use</h3>
+            <div className="stat">{ai.corrected}</div>
+          </div>
+          <div className="card">
+            <h3>Correction rate</h3>
+            <div className="stat">{ai.override_rate}%</div>
+            <p className="muted">Use rate {ai.use_rate}%</p>
+          </div>
+        </div>
+      )}
       <div className="table-wrap">
         <table>
           <thead>

@@ -4,8 +4,7 @@ import Layout from "./Layout";
 import Login from "./pages/Login";
 import ResetPassword from "./pages/ResetPassword";
 import Signup from "./pages/Signup";
-import SignupAdmin from "./pages/SignupAdmin";
-import SignupNurse from "./pages/SignupNurse";
+import SignupRole from "./pages/SignupRole";
 import Awaiting from "./pages/Awaiting";
 import Approvals from "./pages/Approvals";
 import Dashboard from "./pages/Dashboard";
@@ -39,8 +38,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/signup" element={<Signup />} />
-          <Route path="/signup/admin" element={<SignupAdmin />} />
-          <Route path="/signup/nurse" element={<SignupNurse />} />
+          <Route path="/signup/:kind" element={<SignupRole />} />
           <Route path="/awaiting" element={<Awaiting />} />
           <Route
             path="/"

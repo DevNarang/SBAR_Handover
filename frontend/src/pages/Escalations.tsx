@@ -13,7 +13,7 @@ type Esc = {
   created_at: string;
 };
 
-const CAN_RESOLVE = ["nursing_supervisor", "hod", "nursing_superintendent", "medical_superintendent"];
+const CAN_RESOLVE = ["super_admin", "nursing_supervisor", "hod", "nursing_superintendent", "medical_superintendent"];
 
 export default function Escalations() {
   const { user } = useAuth();

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, downloadFile } from "../api";
 import { formatIst } from "../clock";
 import { notify, notifyError } from "../notify";
 
@@ -25,6 +25,18 @@ export default function Tasks() {
     <>
       <div className="topbar">
         <h2>Tasks</h2>
+        <button className="btn" onClick={() => downloadFile("/guides/tasks.pdf", "tasks-guide.pdf")}>
+          Download guide
+        </button>
+      </div>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3>How to use Tasks</h3>
+        <ol className="guide-list">
+          <li>A task is a named follow-up for one admitted patient, with optional due time and priority.</li>
+          <li>Add a task here (it attaches to the first listed patient) or from the ward / Recommendation for a specific patient.</li>
+          <li>Move status to in progress or done. Overdue items keep a critical badge until they are done.</li>
+          <li>Open tasks are included on that patient’s SBAR PDF so the incoming nurse sees what is still outstanding.</li>
+        </ol>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="inline">

@@ -1,14 +1,10 @@
 import { useEffect, useState } from "react";
-import { api, type ApprovalItem } from "../api";
+import { api, ROLE_LABEL, type ApprovalItem } from "../api";
 import { formatIst } from "../clock";
-import { useAuth } from "../auth";
 import { notify, notifyError } from "../notify";
 import { refreshBadges } from "../badges";
 
 export default function Approvals() {
-  const { user } = useAuth();
-  const isSuper = user?.role === "nursing_superintendent";
-  const [kind, setKind] = useState<"admins" | "nurses">(isSuper ? "admins" : "nurses");
   const [status, setStatus] = useState("pending");
   const [q, setQ] = useState("");
   const [items, setItems] = useState<ApprovalItem[]>([]);
@@ -16,10 +12,10 @@ export default function Approvals() {
   const [reasons, setReasons] = useState<Record<number, string>>({});
   const [error, setError] = useState("");
 
-  const path = kind === "admins" ? "/approvals/admins" : "/approvals/nurses";
-
   const load = async () => {
-    const res = await api.get<{ count: number; items: ApprovalItem[] }>(`${path}?status=${status}&q=${encodeURIComponent(q)}`);
+    const res = await api.get<{ count: number; items: ApprovalItem[] }>(
+      `/approvals/queue?status=${status}&q=${encodeURIComponent(q)}`,
+    );
     setItems(res.items);
     setCount(res.count);
   };
@@ -27,23 +23,14 @@ export default function Approvals() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, status]);
+  }, [status]);
 
   return (
     <>
       <div className="topbar">
-        <h2>{kind === "admins" ? "Approval requests — Department Admins" : "Nurse requests — own department"}</h2>
+        <h2>Approval requests</h2>
       </div>
-      {isSuper && (
-        <div className="tabs">
-          <button type="button" className={"tab" + (kind === "admins" ? " active" : "")} onClick={() => setKind("admins")}>
-            Department Admins
-          </button>
-          <button type="button" className={"tab" + (kind === "nurses" ? " active" : "")} onClick={() => setKind("nurses")}>
-            Nurses
-          </button>
-        </div>
-      )}
+      <p className="muted">Super Admin reviews every sign-up. Approving grants the role the person requested.</p>
       <div className="tabs">
         {["pending", "approved", "rejected"].map((s) => (
           <button key={s} type="button" className={"tab" + (status === s ? " active" : "")} onClick={() => setStatus(s)}>
@@ -63,7 +50,7 @@ export default function Approvals() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder={kind === "admins" ? "Search by name, department, employee ID" : "Search by name, nurse ID, ward"}
+          placeholder="Search by name, department, employee ID, role"
           style={{ minWidth: 260, minHeight: 44, borderRadius: 12, border: "1px solid var(--line)", padding: "0 12px" }}
         />
         <button className="btn" type="submit">
@@ -77,7 +64,7 @@ export default function Approvals() {
           <div className="card" key={row.id}>
             <strong>{row.full_name}</strong>
             <p className="muted">
-              {row.department || "—"} · {row.employee_id}
+              {ROLE_LABEL[row.role] || row.role} · {row.department || "—"} · {row.employee_id}
               {row.ward_name ? ` · ${row.ward_name}` : ""}
             </p>
             <p className="muted">
@@ -93,7 +80,7 @@ export default function Approvals() {
                     setError("");
                     try {
                       await api.post(`/approvals/${row.id}/approve`);
-                      notify("Request approved", `${row.full_name} can now sign in.`);
+                      notify("Request approved", `${row.full_name} can now sign in as ${ROLE_LABEL[row.role] || row.role}.`);
                       await load();
                       refreshBadges();
                     } catch (err) {

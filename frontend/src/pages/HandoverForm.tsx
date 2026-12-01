@@ -40,6 +40,12 @@ export default function HandoverForm() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("S");
   const [msg, setMsg] = useState("");
   const [voiceField, setVoiceField] = useState("current_situation");
+  const [aiDraftOriginal, setAiDraftOriginal] = useState<{
+    current_situation: string;
+    significant_findings: string;
+    immediate_treatment: string;
+    nursing_care: string;
+  } | null>(null);
   const [aiDraftFields, setAiDraftFields] = useState<{
     current_situation: string;
     significant_findings: string;
@@ -124,21 +130,25 @@ export default function HandoverForm() {
     const r = await api.post<{ draft: string }>(`/ai/summary`, { handover_id: h!.id, payload: {} });
     try {
       const parsed = JSON.parse(r.draft.replace(/```json|```/g, "").trim());
-      setAiDraftFields({
+      const fields = {
         current_situation: String(parsed.current_situation ?? ""),
         significant_findings: String(parsed.significant_findings ?? ""),
         immediate_treatment: String(parsed.immediate_treatment ?? ""),
         nursing_care: String(parsed.nursing_care ?? ""),
-      });
+      };
+      setAiDraftOriginal(fields);
+      setAiDraftFields(fields);
       setMsg("Draft is in the panel. Insert it only if you choose Use this.");
       notify("AI draft ready", "Read and edit it, then use it or discard it.");
     } catch {
-      setAiDraftFields({
+      const fields = {
         current_situation: r.draft,
         significant_findings: "",
         immediate_treatment: "",
         nursing_care: "",
-      });
+      };
+      setAiDraftOriginal(fields);
+      setAiDraftFields(fields);
       setMsg("The model did not return structured fields. Edit the draft before using it.");
     }
   }
@@ -174,7 +184,7 @@ export default function HandoverForm() {
   const p = h.patient;
   const vitals = (h.vitals as Record<string, number>) || {};
   const exams = (h.system_exams as Record<string, { status: string; notes: string }>) || {};
-  const reviewer = ["nursing_supervisor", "hod", "nursing_superintendent", "medical_superintendent"].includes(user?.role || "");
+  const reviewer = ["super_admin", "nursing_supervisor", "hod", "nursing_superintendent", "medical_superintendent"].includes(user?.role || "");
 
   return (
     <>
@@ -256,15 +266,18 @@ export default function HandoverForm() {
               <button
                 className="btn primary"
                 onClick={() => {
+                  const corrected = JSON.stringify(aiDraftFields) !== JSON.stringify(aiDraftOriginal);
+                  void api.post("/ai/apply", { handover_id: h.id, corrected }).catch(() => undefined);
                   void save(aiDraftFields);
                   setAiDraftFields(null);
+                  setAiDraftOriginal(null);
                   notify("AI draft inserted", "The SBAR fields now include this draft.");
                 }}
               >
                 Use this
               </button>
             )}
-            <button className="btn" onClick={() => setAiDraftFields(null)}>
+            <button className="btn" onClick={() => { setAiDraftFields(null); setAiDraftOriginal(null); }}>
               Discard
             </button>
           </div>

@@ -11,7 +11,7 @@ export default function Protocols() {
   const [wards, setWards] = useState<Ward[]>([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const canCreate = ["hod", "nursing_superintendent", "medical_superintendent"].includes(user?.role || "");
+  const canCreate = ["hod", "super_admin", "nursing_superintendent", "medical_superintendent"].includes(user?.role || "");
   const load = () => api.get<Protocol[]>("/protocols").then(setRows);
   useEffect(() => {
     void load();

@@ -30,7 +30,7 @@ type AllocPatient = {
 
 export default function Roster() {
   const { user } = useAuth();
-  const canAssignPatients = ["hod", "nursing_supervisor", "medical_superintendent"].includes(user?.role || "");
+  const canAssignPatients = ["hod", "nursing_supervisor", "medical_superintendent", "nursing_superintendent", "super_admin"].includes(user?.role || "");
   const [wards, setWards] = useState<Ward[]>([]);
   const [wardId, setWardId] = useState(0);
   const [officers, setOfficers] = useState<Officer[]>([]);

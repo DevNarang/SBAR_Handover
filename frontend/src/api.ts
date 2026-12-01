@@ -131,9 +131,17 @@ export type ApprovalItem = {
 };
 
 export const ROLE_LABEL: Record<string, string> = {
+  super_admin: "Super Admin",
   medical_superintendent: "Medical Superintendent",
-  nursing_superintendent: "Super Admin",
+  nursing_superintendent: "Nursing Superintendent",
   hod: "Department Admin",
-  nursing_supervisor: "Nursing Supervisor",
-  nursing_officer: "Nurse",
+  nursing_supervisor: "Duty Doctor / Ward Supervisor",
+  nursing_officer: "Staff Nurse",
 };
+
+export const TOP_VIEWER_ROLES = ["super_admin", "medical_superintendent", "nursing_superintendent", "hod"];
+export const ADMIN_MANAGER_ROLES = ["super_admin", "medical_superintendent", "nursing_superintendent"];
+export const HOSPITAL_WIDE_ROLES = ["super_admin", "medical_superintendent", "nursing_superintendent", "nursing_supervisor"];
+export const ASSIGNER_ROLES = ["super_admin", "medical_superintendent", "nursing_superintendent", "hod", "nursing_supervisor"];
+export const REVIEWER_ROLES = ASSIGNER_ROLES;
+export const ASSIGNABLE_ROLES = ["nursing_officer", "hod", "nursing_supervisor", "medical_superintendent", "nursing_superintendent"];

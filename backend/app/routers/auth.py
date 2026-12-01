@@ -38,8 +38,19 @@ def signup(body: SignupRequest, request: Request, db: Session = Depends(get_db))
     if len(body.password) < 8:
         raise HTTPException(400, "Password must be at least 8 characters")
     kind = (body.kind or "").strip().lower()
-    if kind not in {"department_admin", "nurse"}:
-        raise HTTPException(400, "Choose Department Admin or Nurse")
+    kind_map = {
+        "medical_superintendent": Role.medical_superintendent,
+        "nursing_superintendent": Role.nursing_superintendent,
+        "department_admin": Role.hod,
+        "hod": Role.hod,
+        "duty_doctor": Role.nursing_supervisor,
+        "nursing_supervisor": Role.nursing_supervisor,
+        "nurse": Role.nursing_officer,
+        "nursing_officer": Role.nursing_officer,
+    }
+    if kind not in kind_map:
+        raise HTTPException(400, "Choose a role from the sign-up list")
+    role = kind_map[kind]
 
     email = (body.email or "").strip().lower()
     if "@" not in email:
@@ -50,13 +61,26 @@ def signup(body: SignupRequest, request: Request, db: Session = Depends(get_db))
 
     department = (body.department or body.new_department or "").strip()
     ward_id = body.ward_id
-    if kind == "department_admin":
+    if role in {Role.medical_superintendent, Role.nursing_superintendent}:
+        ward_id = None
+        department = department or None
+    elif role == Role.hod:
         if not department:
             raise HTTPException(400, "Select a department or request a new one")
         if not (body.designation or "").strip():
             raise HTTPException(400, "Designation is required")
-        role = Role.hod
         ward_id = None
+    elif role == Role.nursing_supervisor:
+        if not department:
+            raise HTTPException(400, "Select a department")
+        if ward_id:
+            ward = db.get(Ward, ward_id)
+            if not ward or not ward.is_active:
+                raise HTTPException(400, "Ward not found")
+            if ward.department and department and ward.department.strip() != department:
+                raise HTTPException(400, "Ward does not belong to that department")
+        else:
+            ward_id = None
     else:
         if not ward_id:
             raise HTTPException(400, "Select your ward / unit")
@@ -66,7 +90,6 @@ def signup(body: SignupRequest, request: Request, db: Session = Depends(get_db))
         department = (body.department or ward.department or "").strip()
         if body.department and ward.department and body.department.strip() != ward.department.strip():
             raise HTTPException(400, "Ward does not belong to that department")
-        role = Role.nursing_officer
 
     user = User(
         email=email,
@@ -85,7 +108,7 @@ def signup(body: SignupRequest, request: Request, db: Session = Depends(get_db))
     db.commit()
     db.refresh(user)
     write_audit(db, None, "signup", "user", user.id, request=request)
-    queue = "super_admin" if kind == "department_admin" else "department_admin"
+    queue = "super_admin"
     return {
         "id": user.id,
         "account_status": user.account_status,
@@ -135,7 +158,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
             detail={
                 "code": "pending",
                 "message": "Your request is awaiting approval. You cannot use the portal yet.",
-                "queue": "super_admin" if user.role == Role.hod else "department_admin",
+                "queue": "super_admin",
                 "submitted_at": user.created_at.isoformat() if user.created_at else None,
             },
         )

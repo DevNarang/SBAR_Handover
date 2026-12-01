@@ -424,6 +424,30 @@ def review(
     return serialize(_load(db, h.id), user, db)
 
 
+def handover_pdf_extras(db: Session, h: Handover) -> dict:
+    signoff = (
+        db.query(WardShiftSignoff)
+        .options(joinedload(WardShiftSignoff.signed_by))
+        .filter(
+            WardShiftSignoff.ward_id == h.admission.ward_id,
+            WardShiftSignoff.shift_type == h.shift_type,
+            WardShiftSignoff.shift_date == h.shift_date,
+        )
+        .first()
+    )
+    escalations = db.query(Escalation).filter(Escalation.handover_id == h.id).all()
+    tasks = db.query(Task).filter(Task.admission_id == h.admission_id).all()
+    return {
+        "received_by": signoff.signed_by.full_name if signoff and signoff.signed_by else None,
+        "escalations": "; ".join(e.description for e in escalations) or None,
+        "tasks": "; ".join(t.title for t in tasks) or None,
+        "ward_name": h.admission.ward.name if h.admission.ward else None,
+        "shift_type": h.shift_type.value if h.shift_type else None,
+        "shift_date": str(h.shift_date) if h.shift_date else None,
+        "author_name": h.author.full_name if h.author else None,
+    }
+
+
 @router.get("/by-admission/{admission_id}/report.pdf")
 def admission_report(
     admission_id: int,
@@ -455,25 +479,7 @@ def handover_report(
     if not h:
         raise HTTPException(404, "Not found")
     assert_ward_access(db, user, h.admission.ward_id)
-    signoff = (
-        db.query(WardShiftSignoff)
-        .options(joinedload(WardShiftSignoff.signed_by))
-        .filter(
-            WardShiftSignoff.ward_id == h.admission.ward_id,
-            WardShiftSignoff.shift_type == h.shift_type,
-            WardShiftSignoff.shift_date == h.shift_date,
-        )
-        .first()
-    )
-    escalations = db.query(Escalation).filter(Escalation.handover_id == h.id).all()
-    tasks = db.query(Task).filter(Task.admission_id == h.admission_id).all()
-    payload = handover_pdf(
-        serialize(h, user, db),
-        {
-            "received_by": signoff.signed_by.full_name if signoff and signoff.signed_by else None,
-            "escalations": "; ".join(e.description for e in escalations) or None,
-            "tasks": "; ".join(t.title for t in tasks) or None,
-        },
-    )
+    extras = handover_pdf_extras(db, h)
+    payload = handover_pdf(serialize(h, user, db), extras)
     filename = f"sbar-{h.admission.patient.name}-{h.shift_date}.pdf".replace(" ", "-")
     return Response(content=payload, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{filename}"'})

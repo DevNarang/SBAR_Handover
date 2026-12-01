@@ -2,7 +2,23 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
-from app.models import AccountStatus, User, Ward, UserWardAssignment, Protocol, Role
+from app.models import (
+    AccountStatus,
+    User,
+    Ward,
+    UserWardAssignment,
+    Protocol,
+    Role,
+    ShiftAssignment,
+    PatientShiftAssignment,
+    Handover,
+    Escalation,
+    Task,
+    WardShiftSignoff,
+    AuditLog,
+    NotificationRead,
+    AiUsageLog,
+)
 from app.schemas import UserCreate, UserUpdate, UserOut, WardIn, WardOut, ProtocolIn
 from app.security import hash_password
 from app.deps import (
@@ -35,7 +51,12 @@ def list_users(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(*HOSPITAL_WIDE)),
 ):
-    users = db.query(User).options(joinedload(User.ward_assignments)).all()
+    users = (
+        db.query(User)
+        .options(joinedload(User.ward_assignments))
+        .filter(User.employee_id != "REMOVED")
+        .all()
+    )
     return [_user_out(db, u) for u in users]
 
 
@@ -44,7 +65,7 @@ def create_user(
     body: UserCreate,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*HOSPITAL_WIDE)),
+    user: User = Depends(require_roles(*ADMINS)),
 ):
     if body.role not in ASSIGNABLE_ROLES:
         raise HTTPException(400, "That role cannot be assigned here")
@@ -83,10 +104,10 @@ def update_user(
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(404, "User not found")
-    if u.role == Role.nursing_superintendent:
+    if u.role == Role.super_admin:
         raise HTTPException(403, "The Super Admin account is locked")
     data = body.model_dump(exclude_unset=True)
-    if data.get("role") == Role.nursing_superintendent or data.get("role") not in (None, *ASSIGNABLE_ROLES):
+    if data.get("role") == Role.super_admin or data.get("role") not in (None, *ASSIGNABLE_ROLES):
         raise HTTPException(400, "That role cannot be assigned here")
     ward_ids = data.pop("ward_ids", None)
     password = data.pop("password", None)
@@ -102,6 +123,65 @@ def update_user(
     db.refresh(u)
     write_audit(db, user, "update", "user", u.id, request=request)
     return _user_out(db, u)
+
+
+def _removed_placeholder(db: Session) -> User:
+    row = db.query(User).filter(User.employee_id == "REMOVED").first()
+    if row:
+        return row
+    row = User(
+        email="removed@local",
+        employee_id="REMOVED",
+        full_name="Removed user",
+        password_hash=hash_password("removed-account-locked"),
+        role=Role.nursing_officer,
+        account_status="removed",
+        is_active=False,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+@router.delete("/users/{user_id}")
+def delete_user(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*ADMINS)),
+    confirmation: str = "",
+):
+    if (confirmation or "").strip() != "Remove":
+        raise HTTPException(400, "Type Remove to permanently delete this user")
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "User not found")
+    if u.role == Role.super_admin or u.employee_id == "REMOVED":
+        raise HTTPException(403, "The Super Admin account is locked")
+    if u.id == user.id:
+        raise HTTPException(400, "You cannot remove your own account")
+    placeholder = _removed_placeholder(db)
+    db.query(ShiftAssignment).filter(ShiftAssignment.nurse_id == u.id).update({ShiftAssignment.nurse_id: placeholder.id})
+    db.query(ShiftAssignment).filter(ShiftAssignment.assigned_by_id == u.id).update({ShiftAssignment.assigned_by_id: placeholder.id})
+    db.query(PatientShiftAssignment).filter(PatientShiftAssignment.nurse_id == u.id).update({PatientShiftAssignment.nurse_id: placeholder.id})
+    db.query(PatientShiftAssignment).filter(PatientShiftAssignment.assigned_by_id == u.id).update({PatientShiftAssignment.assigned_by_id: placeholder.id})
+    db.query(Handover).filter(Handover.author_id == u.id).update({Handover.author_id: placeholder.id})
+    db.query(Handover).filter(Handover.reviewed_by_id == u.id).update({Handover.reviewed_by_id: placeholder.id})
+    db.query(Escalation).filter(Escalation.raised_by_id == u.id).update({Escalation.raised_by_id: placeholder.id})
+    db.query(Escalation).filter(Escalation.assigned_to_id == u.id).update({Escalation.assigned_to_id: placeholder.id})
+    db.query(Task).filter(Task.created_by_id == u.id).update({Task.created_by_id: placeholder.id})
+    db.query(Task).filter(Task.assignee_id == u.id).update({Task.assignee_id: placeholder.id})
+    db.query(WardShiftSignoff).filter(WardShiftSignoff.signed_by_id == u.id).update({WardShiftSignoff.signed_by_id: placeholder.id})
+    db.query(WardShiftSignoff).filter(WardShiftSignoff.outgoing_nurse_id == u.id).update({WardShiftSignoff.outgoing_nurse_id: placeholder.id})
+    db.query(Protocol).filter(Protocol.created_by_id == u.id).update({Protocol.created_by_id: placeholder.id})
+    db.query(AuditLog).filter(AuditLog.user_id == u.id).update({AuditLog.user_id: placeholder.id})
+    db.query(AiUsageLog).filter(AiUsageLog.user_id == u.id).update({AiUsageLog.user_id: placeholder.id})
+    db.query(NotificationRead).filter(NotificationRead.user_id == u.id).delete()
+    db.query(UserWardAssignment).filter(UserWardAssignment.user_id == u.id).delete()
+    db.delete(u)
+    db.commit()
+    write_audit(db, user, "delete", "user", user_id, request=request)
+    return {"ok": True}
 
 
 @router.get("/wards", response_model=list[WardOut])
@@ -187,7 +267,7 @@ def create_protocol(
     body: ProtocolIn,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(Role.hod, Role.nursing_superintendent, Role.medical_superintendent)),
+    user: User = Depends(require_roles(*ADMINS, Role.hod)),
 ):
     p = Protocol(
         title=body.title,

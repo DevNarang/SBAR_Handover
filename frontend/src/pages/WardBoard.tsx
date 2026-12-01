@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, downloadFile, type Ward } from "../api";
+import { api, ASSIGNER_ROLES, downloadFile, type Ward } from "../api";
 import { formatIst } from "../clock";
 import { useAuth } from "../auth";
 import { notify, notifyError } from "../notify";
@@ -55,7 +55,7 @@ export default function WardBoard() {
   const [officers, setOfficers] = useState<{ id: number; full_name: string }[]>([]);
   const wardId = Number(params.get("ward") || user?.ward_ids[0] || 0);
   const shift = params.get("shift") || "";
-  const canAssign = ["hod", "nursing_supervisor", "medical_superintendent", "nursing_superintendent"].includes(user?.role || "");
+  const canAssign = ASSIGNER_ROLES.includes(user?.role || "");
 
   useEffect(() => {
     api.get<Ward[]>("/wards").then((w) => {
@@ -181,6 +181,20 @@ export default function WardBoard() {
               </option>
             ))}
           </select>
+          {board && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                downloadFile(
+                  `/wards/${board.ward_id}/report.pdf?shift_type=${board.shift_type}&shift_date=${board.shift_date}`,
+                  `ward-${board.shift_date}.pdf`,
+                ).catch((e) => notifyError("Could not download ward sheet", String(e)))
+              }
+            >
+              Whole-ward PDF
+            </button>
+          )}
         </div>
       </div>
       {msg && <p className={msg.includes("received") ? "muted" : "error"}>{msg}</p>}

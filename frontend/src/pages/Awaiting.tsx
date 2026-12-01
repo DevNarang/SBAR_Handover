@@ -13,7 +13,7 @@ export default function Awaiting() {
   const { state } = useLocation();
   const data = (state || {}) as State;
   const rejected = data.code === "rejected";
-  const reviewer = data.queue === "department_admin" ? "your department Admin" : "the Super Admin";
+  const reviewer = "the Super Admin";
 
   return (
     <div className="login-wrap">
