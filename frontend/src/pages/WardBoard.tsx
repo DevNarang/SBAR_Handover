@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ASSIGNER_ROLES, downloadFile, type Ward } from "../api";
 import { formatIst } from "../clock";
 import { useAuth } from "../auth";
@@ -46,6 +46,7 @@ type Board = {
 
 export default function WardBoard() {
   const { user } = useAuth();
+  const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [wards, setWards] = useState<Ward[]>([]);
   const [board, setBoard] = useState<Board | null>(null);
@@ -195,6 +196,15 @@ export default function WardBoard() {
               Whole-ward PDF
             </button>
           )}
+          {board && (
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => nav(`/ai?scope=ward&ward=${board.ward_id}&shift=${board.shift_type}`)}
+            >
+              AI ward summary
+            </button>
+          )}
         </div>
       </div>
       {msg && <p className={msg.includes("received") ? "muted" : "error"}>{msg}</p>}
@@ -261,9 +271,18 @@ export default function WardBoard() {
                   )}
                 </td>
                 <td>
-                  <button className="btn" onClick={() => void downloadReport(p.admission_id, p.handover_id, p.name)}>
-                    Report
-                  </button>
+                  <div className="inline" style={{ flexWrap: "nowrap" }}>
+                    <button className="btn" onClick={() => void downloadReport(p.admission_id, p.handover_id, p.name)}>
+                      Report
+                    </button>
+                    <button
+                      className="btn"
+                      aria-label={`AI summary for ${p.name}`}
+                      onClick={() => nav(`/ai?scope=patient&ward=${board.ward_id}&shift=${board.shift_type}&admission=${p.admission_id}`)}
+                    >
+                      AI
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

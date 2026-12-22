@@ -20,6 +20,7 @@ import Admin from "./pages/Admin";
 import Roster from "./pages/Roster";
 import Notifications from "./pages/Notifications";
 import Account from "./pages/Account";
+import AiAssistant from "./pages/AiAssistant";
 import { ToastHost } from "./notify";
 import type { ReactNode } from "react";
 
@@ -49,6 +50,7 @@ export default function App() {
             }
           >
             <Route index element={<Dashboard />} />
+            <Route path="ai" element={<AiAssistant />} />
             <Route path="ward" element={<WardBoard />} />
             <Route path="handover/:id" element={<HandoverForm />} />
             <Route path="patients" element={<Patients />} />

@@ -74,6 +74,10 @@ def _styles():
 class _Banner(Flowable):
     """Orange title box with the hospital logo."""
 
+    def __init__(self, subtitle: str = SHEET_TITLE):
+        super().__init__()
+        self.subtitle = subtitle
+
     def wrap(self, avail_width, avail_height):
         self.width = avail_width
         return avail_width, 50
@@ -91,7 +95,7 @@ class _Banner(Flowable):
         c.setFont(BOLD, 12.5)
         c.drawCentredString(269.2, 28.9, HOSPITAL)
         c.setFont(BOLD, 15)
-        c.drawCentredString(269.2, 10.9, SHEET_TITLE)
+        c.drawCentredString(269.2, 10.9, self.subtitle)
 
 
 class _Heading(Flowable):
@@ -212,19 +216,22 @@ def _kv_table(rows: list[tuple[str, str]], styles, padding: float = ROW_PADDING)
     )
 
 
-def _footer(canvas, doc):
-    canvas.saveState()
-    canvas.setFillColor(FOOTER)
-    canvas.setFont(FONT, 8)
-    canvas.drawCentredString(letter[0] / 2, 26, SHEET_TITLE)
-    canvas.restoreState()
+def _footer(text: str):
+    def draw(canvas, doc):
+        canvas.saveState()
+        canvas.setFillColor(FOOTER)
+        canvas.setFont(FONT, 8)
+        canvas.drawCentredString(letter[0] / 2, 26, text)
+        canvas.restoreState()
+
+    return draw
 
 
-def _build(story_fn, title: str) -> bytes:
-    return _render(story_fn, title)[0]
+def _build(story_fn, title: str, subtitle: str = SHEET_TITLE, footer: str | None = None) -> bytes:
+    return _render(story_fn, title, subtitle, footer)[0]
 
 
-def _render(story_fn, title: str) -> tuple[bytes, int]:
+def _render(story_fn, title: str, subtitle: str = SHEET_TITLE, footer: str | None = None) -> tuple[bytes, int]:
     buf = BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -235,9 +242,10 @@ def _render(story_fn, title: str) -> tuple[bytes, int]:
         topMargin=MARGIN_TOP - 6,
         bottomMargin=MARGIN_BOTTOM - 6,
     )
-    story = [_Banner()]
+    story = [_Banner(subtitle)]
+    page_footer = _footer(footer or subtitle)
     story_fn(story, _styles())
-    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    doc.build(story, onFirstPage=page_footer, onLaterPages=page_footer)
     return buf.getvalue(), doc.page
 
 
@@ -396,3 +404,99 @@ def _detail_table(h: dict, extras: dict, styles, padding: float = ROW_PADDING) -
         ("Tasks", extras.get("tasks") or "None"),
     ]
     return _kv_table([(f"{label}:", value) for label, value in rows], styles, padding)
+
+
+AI_NOTICE = "AI draft — verify against the chart before acting."
+
+
+def _cited(statement: dict) -> str:
+    marks = "".join(f" [{n}]" for n in statement.get("sources") or [])
+    return f"{statement['text']}{marks}"
+
+
+def ai_report_pdf(report: dict) -> bytes:
+    """One saved AI Assistant report. Shows what was stored; nothing is worked out again."""
+    facts, narrative = report["facts"], report["narrative"]
+    patient = report["scope"] == "patient"
+    offline = report["provider"] == "fallback"
+
+    def story_fn(story, styles):
+        story.extend(_heading(AI_NOTICE, above=26))
+        about = [
+            ("Ward / shift", f"{report['ward_name']}, {report['shift_type']} shift {report['shift_date']}"),
+            ("Generated", f"{_when(report['generated_at'])} IST by {report['generated_by']}"),
+            ("Data as of", f"{_when(report['data_as_of'])} IST" if report["data_as_of"] else "—"),
+            ("Source", "Basic (AI offline): recorded fields only" if offline else "AI, from the records listed below"),
+        ]
+        if report["question"]:
+            about.append(("Question", report["question"]))
+        if narrative["answer"]:
+            about.append(("Answer", _cited(narrative["answer"])))
+        story.append(_kv_table(about, styles, 5))
+
+        if patient:
+            who = f"{facts['bed']} · {facts['name']} · {facts['age']} / {facts['sex']}"
+            story.extend(_heading(who))
+            vitals = " | ".join(f"{v['label']}: {v['value']}".replace(" ", "\u00a0") for v in facts["vitals"])
+            if facts["vitals_source"]:
+                vitals += f"\nFrom {facts['vitals_source']}"
+                if _when(facts["vitals_recorded_at"]):
+                    vitals += f", recorded {_when(facts['vitals_recorded_at'])}"
+            rows = [
+                ("Diagnosis", facts["diagnosis"]),
+                ("Risk / SBAR", f"{facts['risk'] or 'not recorded'} / {facts['status'].replace('_', ' ')}"),
+                ("Allergies", facts["allergies"]["text"]),
+                ("Vitals", vitals),
+            ]
+            story.append(_kv_table(rows + [(s["title"], _cited(s)) for s in narrative["sections"]], styles, 5))
+        else:
+            c = facts["counts"]
+            story.extend(_heading("Ward overview"))
+            rows = [
+                ("Patients", f"{c['patients']} ({c['critical']} critical, {c['watch']} on watch)"),
+                ("Open escalations", str(c["open_escalations"])),
+                ("SBARs submitted", f"{c['submitted']}/{c['total']}"),
+            ]
+            story.append(_kv_table(rows + [("Overview", _cited(s)) for s in narrative["sections"]], styles, 5))
+            if facts["rows"]:
+                story.extend(_heading("Patients"))
+                story.append(_ai_ward_table(facts["rows"], narrative["concerns"], styles))
+
+        story.extend(_heading("Not recorded"))
+        story.append(_kv_table([("Gaps in the records", "\n".join(narrative["not_recorded"]) or "None found")], styles, 5))
+        if report["sources"]:
+            # Short rows, and room for the first one, so the heading is never left alone on a page.
+            story.append(CondPageBreak(170))
+            story.extend(_heading("Sources"))
+            lines = [f"[{s['n']}] {s['label']}" for s in report["sources"]]
+            chunks = [lines[i : i + 8] for i in range(0, len(lines), 8)]
+            rows = [("Records used", "\n".join(c)) for c in chunks]
+            story.append(_kv_table(rows, styles, 5))
+
+    subtitle = "AI Patient Summary" if patient else "AI Ward Summary"
+    return _build(story_fn, f"{subtitle} — {report['title']}", subtitle, AI_NOTICE)
+
+
+def _ai_ward_table(rows: list[dict], concerns: list[dict], styles) -> Table:
+    concern = {c["admission_id"]: _cited(c) for c in concerns}
+    data = [[Paragraph(f"<b>{h}</b>", styles["cell"]) for h in ("Bed", "Patient", "Risk", "Key concern", "Next action on record", "SBAR")]]
+    for r in rows:
+        cells = [
+            r["bed"],
+            r["name"],
+            r["risk"] or "not recorded",
+            concern.get(r["admission_id"], "—"),
+            r["next_action"],
+            r["status"].replace("_", " "),
+        ]
+        data.append([Paragraph(_esc(c), styles["cell"]) for c in cells])
+    return _table(
+        data,
+        [42, 80, 48, 180, 112.4, 56],
+        [
+            *_padding(3, 5),
+            ("GRID", (0, 0), (-1, -1), 0.6, HEAD_LINE),
+            ("BACKGROUND", (0, 0), (-1, 0), HEAD_FILL),
+        ],
+        repeatRows=1,
+    )

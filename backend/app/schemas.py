@@ -1,5 +1,5 @@
 from datetime import datetime, date, time
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -273,3 +273,81 @@ class AiSummaryIn(BaseModel):
 class AiApplyIn(BaseModel):
     handover_id: int
     corrected: bool = False
+
+
+AssistantScope = Literal["patient", "ward"]
+
+
+class AssistantSummaryIn(BaseModel):
+    scope: AssistantScope
+    ward_id: int
+    admission_id: int | None = None
+    shift_type: ShiftType | None = None
+    shift_date: date | None = None
+    question: str | None = Field(default=None, max_length=500)
+
+    @field_validator("question")
+    @classmethod
+    def _blank_is_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+
+class AssistantFlagIn(BaseModel):
+    note: str = Field(max_length=1000)
+
+    @field_validator("note")
+    @classmethod
+    def _note_needed(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Describe the mistake")
+        return value.strip()
+
+
+class AssistantStatement(BaseModel):
+    text: str
+    sources: list[int] = []
+
+
+class AssistantSection(AssistantStatement):
+    title: str
+
+
+class AssistantConcern(AssistantStatement):
+    admission_id: int
+
+
+class AssistantNarrative(BaseModel):
+    answer: AssistantStatement | None = None
+    sections: list[AssistantSection] = []
+    concerns: list[AssistantConcern] = []
+    not_recorded: list[str] = []
+
+
+class AssistantSource(BaseModel):
+    n: int
+    kind: str
+    id: int
+    label: str
+
+
+class AssistantListItem(BaseModel):
+    id: int
+    scope: AssistantScope
+    provider: Literal["gemini", "fallback"]
+    generated_at: str
+    data_as_of: str | None
+    generated_by: str | None
+    title: str
+    ward_id: int
+    ward_name: str | None
+    admission_id: int | None
+    shift_type: ShiftType
+    shift_date: str
+    question: str | None
+    flagged: bool
+
+
+class AssistantReport(AssistantListItem):
+    facts: dict
+    narrative: AssistantNarrative
+    sources: list[AssistantSource]

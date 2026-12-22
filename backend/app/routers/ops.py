@@ -714,6 +714,12 @@ def ai_usage_report(
         "corrected": corrected,
         "override_rate": round(100 * corrected / generated, 1) if generated else 0,
         "use_rate": round(100 * (applied + corrected) / generated, 1) if generated else 0,
+        "assistant": {
+            "patient": counts.get("assistant_patient", 0),
+            "ward": counts.get("assistant_ward", 0),
+            "pdf": counts.get("assistant_pdf", 0),
+            "flagged": counts.get("assistant_flag", 0),
+        },
     }
 
 

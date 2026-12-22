@@ -7,6 +7,7 @@ type NavItem = { to: string; label: string; roles: string[] | null };
 
 const TOP_LINKS: NavItem[] = [
   { to: "/", label: "Dashboard", roles: null },
+  { to: "/ai", label: "AI Assistant", roles: null },
 ];
 
 const WORK_LINKS: NavItem[] = [

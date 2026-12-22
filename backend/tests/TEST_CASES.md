@@ -137,6 +137,27 @@ Every submitted handover must persist and return:
 
 ---
 
+## 8a. AI Assistant
+
+| ID | Flow | Steps | Expected |
+|----|------|-------|----------|
+| AIA-01 | Patient summary | Nurse → AI Assistant → One patient → Generate summary | AI-draft notice, vitals tiles, sections with [n] links, Not recorded |
+| AIA-02 | Ward summary | Entire ward → Generate summary | Every active patient listed: critical, watch, not recorded, stable, then bed |
+| AIA-03 | Missing SBAR | Ward with one patient without an SBAR | Row stays, status “missing”, “No SBAR this shift” |
+| AIA-04 | Question | Tap a suggested question → Generate | Answer card above the summary |
+| AIA-05 | Ward board | **AI ward summary** / **AI** on a row | Assistant opens with ward, shift or patient chosen |
+| AIA-06 | Access | Nurse opens a summary or its PDF from another ward | 403 |
+| AIA-07 | Access | HOD asks for a ward outside department and assignments | 403 |
+| AIA-08 | AI off | `AI_EXTERNAL_ENABLED=false` | Basic (AI offline) badge; no request to Google |
+| AIA-09 | Privacy | AI on, patient’s name typed in a note | Name, MRN, phone and email absent from the request |
+| AIA-10 | Bad reply | Model returns invalid JSON or an unknown source | One retry, then Basic; unsupported statement removed |
+| AIA-11 | History | View all → filter → Open | Stored summary with its original time |
+| AIA-12 | PDF | Download PDF | Notice, who, when, data-as-of and sources shown |
+| AIA-13 | Mistake | Report a mistake → note → Send | “Mistake reported” badge; audit entry |
+| AIA-14 | Limit | 11th summary in 5 minutes | Plain message asking to wait |
+
+---
+
 ## 9. Suggested demo script (happy path)
 
 1. Log in as **Anjali** (outgoing, morning).  

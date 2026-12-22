@@ -7,7 +7,8 @@ services:
       DATABASE_URL: sqlite:///./sbar.db
       SECRET_KEY: change-me-in-production-sbar-handover
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      AI_EXTERNAL_ENABLED: ${AI_EXTERNAL_ENABLED:-false}
       STT_PROVIDER: ${STT_PROVIDER:-gemini}
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080
     volumes:
