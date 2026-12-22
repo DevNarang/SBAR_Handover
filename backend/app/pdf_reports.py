@@ -1,14 +1,58 @@
+from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import CondPageBreak, Flowable, Paragraph, SimpleDocTemplate, Table, TableStyle
 
-TEAL = colors.HexColor("#0f6b6b")
-LINE = colors.HexColor("#d7e3e3")
-MUTED = colors.HexColor("#5b6b6b")
+from app.vitals import display_vitals
+
+# Layout follows the hospital's "Nurse's Clinical Handover Sheet" (US Letter, points).
+ASSETS = Path(__file__).resolve().parent / "assets"
+LOGO = str(ASSETS / "aiims-bibinagar.png")
+
+# Carlito is the open-licensed font with the same metrics as Calibri.
+FONT = "Carlito"
+BOLD = "Carlito-Bold"
+pdfmetrics.registerFont(TTFont(FONT, str(ASSETS / "Carlito.ttf")))
+pdfmetrics.registerFont(TTFont(BOLD, str(ASSETS / "Carlito-Bold.ttf")))
+pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=BOLD, italic=FONT, boldItalic=BOLD)
+
+HOSPITAL = "ALL INDIA INSTITUTE OF MEDICAL SCIENCES, BIBINAGAR"
+SHEET_TITLE = "Nurse’s Clinical Handover Sheet"
+
+INK = colors.HexColor("#1f374e")
+FOOTER = colors.HexColor("#8a97a6")
+BANNER = colors.HexColor("#f79646")
+BANNER_EDGE = colors.HexColor("#2d1502")
+RULE = colors.HexColor("#5b7895")
+SHIFT_FILL = colors.HexColor("#f4f7fa")
+SHIFT_LINE = colors.HexColor("#d4dde5")
+HEAD_FILL = colors.HexColor("#dce6f1")
+HEAD_LINE = colors.HexColor("#aab7c4")
+LABEL_FILL = colors.HexColor("#eef3f7")
+DETAIL_LINE = colors.HexColor("#c4cfd9")
+
+MARGIN_X = 46.8
+MARGIN_TOP = 28
+MARGIN_BOTTOM = 44
+
+# Detail row padding: the sheet's own spacing first, then tighter if that keeps a patient on one page.
+ROW_PADDING = 7.91
+TIGHTER_ROW_PADDING = (6.5, 5, 4)
+
+LABEL_WIDTH = 155.5
+# Longer text continues in another row, because a row cannot cross a page.
+MAX_ROW_LINES = 40
+# Patient List cells are a summary; the full text is in the details below it.
+SUMMARY_LENGTH = 160
+WIDTH = letter[0] - 2 * MARGIN_X
 
 SHIFT_WINDOWS = {
     "morning": "08:00–13:59",
@@ -18,15 +62,66 @@ SHIFT_WINDOWS = {
 
 
 def _styles():
-    base = getSampleStyleSheet()
+    def style(name, size, leading, **kw):
+        return ParagraphStyle(name, fontName=FONT, fontSize=size, leading=leading, textColor=INK, **kw)
+
     return {
-        "title": ParagraphStyle("HTitle", parent=base["Title"], fontSize=14, textColor=TEAL, leading=18, spaceAfter=2),
-        "sub": ParagraphStyle("HSub", parent=base["Normal"], fontSize=10, textColor=MUTED, alignment=1, spaceAfter=10),
-        "h": ParagraphStyle("HHead", parent=base["Heading2"], fontSize=11, textColor=TEAL, spaceBefore=8, spaceAfter=6),
-        "body": ParagraphStyle("HBody", parent=base["BodyText"], fontSize=9, leading=12),
-        "cell": ParagraphStyle("HCell", parent=base["BodyText"], fontSize=8, leading=10),
-        "label": ParagraphStyle("HLabel", parent=base["BodyText"], fontSize=9, leading=12, textColor=MUTED),
+        "body": style("HBody", 9, 11),
+        "cell": style("HCell", 8, 10, alignment=TA_CENTER),
     }
+
+
+class _Banner(Flowable):
+    """Orange title box with the hospital logo."""
+
+    def wrap(self, avail_width, avail_height):
+        self.width = avail_width
+        return avail_width, 50
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(BANNER)
+        c.setStrokeColor(BANNER_EDGE)
+        c.setLineWidth(1.6)
+        c.roundRect(0, 0, self.width, 50, 8, stroke=1, fill=1)
+        c.setFillColor(colors.white)
+        c.rect(8, 8.1, 34, 33.9, stroke=0, fill=1)
+        c.drawImage(LOGO, 8, 8.1, 34, 33.9, mask="auto")
+        c.setFillColor(INK)
+        c.setFont(BOLD, 12.5)
+        c.drawCentredString(269.2, 28.9, HOSPITAL)
+        c.setFont(BOLD, 15)
+        c.drawCentredString(269.2, 10.9, SHEET_TITLE)
+
+
+class _Heading(Flowable):
+    """Section title with a rule across the page."""
+
+    def __init__(self, text: str, above: float = 18):
+        super().__init__()
+        self.text = text
+        self.above = above
+
+    def wrap(self, avail_width, avail_height):
+        self.width = avail_width
+        return avail_width, self.above + 12
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(INK)
+        c.setFont(BOLD, 10)
+        text = self.text
+        while len(text) > 1 and c.stringWidth(text, BOLD, 10) > self.width:
+            text = text[:-2].rstrip() + "…"
+        c.drawString(0, 16, text)
+        c.setStrokeColor(RULE)
+        c.setLineWidth(1.1)
+        c.line(0, 12, self.width, 12)
+
+
+def _heading(text: str, above: float = 18) -> list:
+    # Never leave a heading alone at the foot of a page.
+    return [CondPageBreak(above + 12 + 54), _Heading(text, above)]
 
 
 def _esc(value) -> str:
@@ -56,72 +151,134 @@ def _meds(rows) -> str:
 
 
 def _vitals(vitals: dict | None) -> str:
-    if not vitals:
+    if not any(v not in (None, "") for k, v in (vitals or {}).items() if k != "recorded_at"):
         return "—"
-    return ", ".join(f"{k} {v}" for k, v in vitals.items())
+    items = [f"{label}: {value}".replace(" ", "\u00a0") for label, value in display_vitals(vitals).items()]
+    lines = [" | ".join(items[:3]), " | ".join(items[3:6]), items[6].replace("\u00a0", " ")]
+    recorded = _when(vitals.get("recorded_at"))
+    if recorded:
+        lines[2] += f" | Recorded: {recorded}"
+    return "\n".join(lines)
 
 
-def _kv_table(rows: list[tuple[str, str]], styles) -> Table:
-    data = [[Paragraph(f"<b>{_esc(k)}</b>", styles["label"]), Paragraph(_esc(v), styles["body"])] for k, v in rows]
-    table = Table(data, colWidths=[42 * mm, 138 * mm])
-    table.setStyle(
-        TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-                ("BOX", (0, 0), (-1, -1), 0.4, LINE),
-                ("INNERGRID", (0, 0), (-1, -1), 0.3, LINE),
-                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f4fafa")),
-            ]
-        )
-    )
+def _when(value) -> str:
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%d %b %Y, %H:%M")
+    except ValueError:
+        return ""
+
+
+def _table(data, widths, commands, **kw) -> Table:
+    table = Table(data, colWidths=widths, **kw)
+    table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), *commands]))
     return table
 
 
-def _build(story_fn, title: str) -> bytes:
-    buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, title=title, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=12 * mm, bottomMargin=12 * mm)
-    styles = _styles()
-    story = [
-        Paragraph("ALL INDIA INSTITUTE OF MEDICAL SCIENCES, BIBINAGAR", styles["title"]),
-        Paragraph("Nurse’s Clinical Handover Sheet", styles["sub"]),
+def _padding(x: float, y: float, first=(0, 0), last=(-1, -1)) -> list:
+    return [
+        ("LEFTPADDING", first, last, x),
+        ("RIGHTPADDING", first, last, x),
+        ("TOPPADDING", first, last, y),
+        ("BOTTOMPADDING", first, last, y),
     ]
-    story_fn(story, styles)
-    doc.build(story)
-    return buf.getvalue()
+
+
+def _row_parts(value) -> list:
+    lines = simpleSplit(str(value or ""), FONT, 9, WIDTH - LABEL_WIDTH - 12)
+    if len(lines) <= MAX_ROW_LINES:
+        return [value]
+    return ["\n".join(lines[i : i + MAX_ROW_LINES]) for i in range(0, len(lines), MAX_ROW_LINES)]
+
+
+def _summary(value) -> str:
+    text = " ".join(str(value).split())
+    return text if len(text) <= SUMMARY_LENGTH else text[:SUMMARY_LENGTH].rstrip() + "…"
+
+
+def _kv_table(rows: list[tuple[str, str]], styles, padding: float = ROW_PADDING) -> Table:
+    data = []
+    for label, value in rows:
+        for n, part in enumerate(_row_parts(value)):
+            heading = f"{label} (continued)" if n else label
+            data.append([Paragraph(f"<b>{_esc(heading)}</b>", styles["body"]), Paragraph(_esc(part), styles["body"])])
+    return _table(
+        data,
+        [LABEL_WIDTH, WIDTH - LABEL_WIDTH],
+        [
+            *_padding(6, padding),
+            ("GRID", (0, 0), (-1, -1), 0.45, DETAIL_LINE),
+            ("BACKGROUND", (0, 0), (0, -1), LABEL_FILL),
+        ],
+    )
+
+
+def _footer(canvas, doc):
+    canvas.saveState()
+    canvas.setFillColor(FOOTER)
+    canvas.setFont(FONT, 8)
+    canvas.drawCentredString(letter[0] / 2, 26, SHEET_TITLE)
+    canvas.restoreState()
+
+
+def _build(story_fn, title: str) -> bytes:
+    return _render(story_fn, title)[0]
+
+
+def _render(story_fn, title: str) -> tuple[bytes, int]:
+    buf = BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=letter,
+        title=title,
+        leftMargin=MARGIN_X - 6,  # the frame adds 6pt of padding on every side
+        rightMargin=MARGIN_X - 6,
+        topMargin=MARGIN_TOP - 6,
+        bottomMargin=MARGIN_BOTTOM - 6,
+    )
+    story = [_Banner()]
+    story_fn(story, _styles())
+    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    return buf.getvalue(), doc.page
 
 
 def handover_pdf(h: dict, extras: dict) -> bytes:
-    def story_fn(story, styles):
-        story.extend(_shift_block(h, extras, styles))
-        story.append(Paragraph("Patient List", styles["h"]))
-        story.append(_patient_table([_patient_row(h, extras)], styles))
-        story.append(Paragraph("Clinical Handover Details", styles["h"]))
-        story.append(_detail_table(h, extras, styles))
-
     name = ((h.get("patient") or {}).get("name")) or "Patient"
-    return _build(story_fn, f"SBAR handover — {name}")
+
+    def render(padding: float) -> tuple[bytes, int]:
+        def story_fn(story, styles):
+            story.extend(_shift_block(h, extras, styles))
+            story.extend(_heading("Patient List"))
+            story.append(_patient_table([_patient_row(h, extras)], styles))
+            story.extend(_heading("Clinical Handover Details"))
+            story.append(_detail_table(h, extras, styles, padding))
+
+        return _render(story_fn, f"SBAR handover — {name}")
+
+    normal, pages = render(ROW_PADDING)
+    if pages > 1:
+        for padding in TIGHTER_ROW_PADDING:
+            tighter, pages = render(padding)
+            if pages == 1:
+                return tighter
+    return normal
 
 
 def ward_handover_pdf(meta: dict, patients: list[dict]) -> bytes:
     def story_fn(story, styles):
         story.extend(_shift_block(meta, meta, styles))
-        story.append(Paragraph("Patient List", styles["h"]))
+        story.extend(_heading("Patient List"))
         story.append(_patient_table([_patient_row(p, p.get("extras") or {}) for p in patients], styles))
         for p in patients:
             who = ((p.get("patient") or {}).get("name")) or "Patient"
-            story.append(Paragraph(f"Clinical Handover Details — {who}", styles["h"]))
+            story.extend(_heading(f"Clinical Handover Details — {who}"))
             story.append(_detail_table(p, p.get("extras") or {}, styles))
-            story.append(Spacer(1, 8))
 
     return _build(story_fn, f"Ward SBAR — {meta.get('ward_name') or 'Ward'}")
 
 
 def notifications_pdf(rows: list[dict]) -> bytes:
     def story_fn(story, styles):
+        story.extend(_heading("Notification summary", above=26))
         lines = []
         if not rows:
             lines.append(("Summary", "No notifications in this filter."))
@@ -149,7 +306,7 @@ def tasks_guide_pdf() -> bytes:
     ]
 
     def story_fn(story, styles):
-        story.append(Paragraph("Tasks — quick guide", styles["h"]))
+        story.extend(_heading("Tasks — quick guide", above=26))
         story.append(_kv_table(steps, styles))
 
     return _build(story_fn, "Tasks guide")
@@ -172,21 +329,16 @@ def _shift_block(h: dict, extras: dict, styles) -> list:
             Paragraph("", styles["body"]),
         ],
     ]
-    table = Table(data, colWidths=[90 * mm, 90 * mm])
-    table.setStyle(
-        TableStyle(
-            [
-                ("BOX", (0, 0), (-1, -1), 0.8, TEAL),
-                ("INNERGRID", (0, 0), (-1, -1), 0.3, LINE),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f4fafa")),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ]
-        )
+    table = _table(
+        data,
+        [WIDTH / 2, WIDTH / 2],
+        [
+            *_padding(6, 4.5),
+            ("GRID", (0, 0), (-1, -1), 0.6, SHIFT_LINE),
+            ("BACKGROUND", (0, 0), (-1, -1), SHIFT_FILL),
+        ],
     )
-    return [Paragraph("Shift Information", styles["h"]), table]
+    return [*_heading("Shift Information", above=26), table]
 
 
 def _patient_row(h: dict, extras: dict) -> list:
@@ -208,29 +360,24 @@ def _patient_table(rows: list[list], styles) -> Table:
     header = ["Patient Name", "Age", "MRN-Bed", "Diagnosis", "Clinical Status", "Plan", "Escalation Status"]
     data = [[Paragraph(f"<b>{c}</b>", styles["cell"]) for c in header]]
     for row in rows:
-        data.append([Paragraph(_esc(c), styles["cell"]) for c in row])
-    table = Table(data, colWidths=[28 * mm, 12 * mm, 24 * mm, 30 * mm, 32 * mm, 32 * mm, 22 * mm])
-    table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), TEAL),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("GRID", (0, 0), (-1, -1), 0.3, LINE),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 3),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-            ]
-        )
+        data.append([Paragraph(_esc(_summary(c)), styles["cell"]) for c in row])
+    return _table(
+        data,
+        [80, 36.6, 54.9, 80, 91.5, 57.2, 118.2],
+        [
+            *_padding(3, 8),
+            *_padding(3, 9, last=(-1, 0)),
+            ("GRID", (0, 0), (-1, -1), 0.6, HEAD_LINE),
+            ("BACKGROUND", (0, 0), (-1, 0), HEAD_FILL),
+        ],
+        repeatRows=1,
     )
-    return table
 
 
-def _detail_table(h: dict, extras: dict, styles) -> Table:
+def _detail_table(h: dict, extras: dict, styles, padding: float = ROW_PADDING) -> Table:
     admission = h.get("admission") or {}
     rows = [
-        ("Status submitted", h.get("status")),
+        ("Status submitted", str(h.get("status") or "").replace("_", " ").capitalize()),
         ("Diagnosis", h.get("diagnosis") or admission.get("diagnosis")),
         ("Reason for admission", h.get("reason_for_admission") or admission.get("diagnosis")),
         ("Situation", h.get("current_situation")),
@@ -248,4 +395,4 @@ def _detail_table(h: dict, extras: dict, styles) -> Table:
         ("Escalations", extras.get("escalations") or "None"),
         ("Tasks", extras.get("tasks") or "None"),
     ]
-    return _kv_table(rows, styles)
+    return _kv_table([(f"{label}:", value) for label, value in rows], styles, padding)

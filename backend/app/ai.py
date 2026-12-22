@@ -5,6 +5,7 @@ import os
 import httpx
 
 from app.config import settings
+from app.vitals import display_vitals
 
 CLINICAL_TRANSCRIBE_PROMPT = """Transcribe this nursing handover dictation verbatim for a hospital SBAR note.
 Preserve drug names, doses, routes, vitals, abbreviations (BP, PR, SpO2, NKDA), and procedure names.
@@ -19,17 +20,16 @@ SUMMARY_PROMPT = (
 
 
 def _fallback_summary(payload: dict) -> str:
-    vitals = payload.get("vitals") or {}
+    vitals = ", ".join(f"{label} {value}" for label, value in display_vitals(payload.get("vitals")).items())
     dx = payload.get("diagnosis") or "the recorded diagnosis"
-    return (
-        '{"current_situation":"Patient remains admitted with '
-        + str(dx)
-        + f'. Latest vitals: T {vitals.get("temp", "—")}°C, BP {vitals.get("bp_systolic", "—")}/{vitals.get("bp_diastolic", "—")}, PR {vitals.get("pr", "—")}, RR {vitals.get("rr", "—")}, SpO2 {vitals.get("spo2", "—")}%.",'
-        '"significant_findings":"'
-        + (payload.get("findings") or "No additional significant findings documented.")
-        + '",'
-        '"immediate_treatment":"Continue current orders, monitor vitals, escalate if deterioration.",'
-        '"nursing_care":"Q4H vitals, pressure care, medication as charted, document intake/output."}'
+    return json.dumps(
+        {
+            "current_situation": f"Patient remains admitted with {dx}. Latest vitals: {vitals}.",
+            "significant_findings": payload.get("findings") or "No additional significant findings documented.",
+            "immediate_treatment": "Continue current orders, monitor vitals, escalate if deterioration.",
+            "nursing_care": "Q4H vitals, pressure care, medication as charted, document intake/output.",
+        },
+        ensure_ascii=False,
     )
 
 
@@ -73,6 +73,8 @@ def _gemini_generate(parts: list[dict], temperature: float = 0.2) -> str:
 def summarize_sbar(payload: dict) -> tuple[str, str]:
     if not gemini_enabled():
         return _fallback_summary(payload), "fallback"
+    if payload.get("vitals"):
+        payload = {**payload, "vitals": display_vitals(payload["vitals"])}
     text = _gemini_generate([{"text": SUMMARY_PROMPT + json.dumps(payload, default=str)}])
     return text, "gemini"
 

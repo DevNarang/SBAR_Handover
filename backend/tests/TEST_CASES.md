@@ -77,7 +77,7 @@ Every submitted handover must persist and return:
 
 **S:** name, age, sex, ward, bed, diagnosis, reason for admission, current situation, immediate concern  
 **B:** medical history, surgical history, medications (name/dose/route/frequency), allergies or NKDA  
-**A:** vitals (Temp, BP, PR, RR, SpO2), six system exams, significant findings, diagnostics  
+**A:** vitals (Temp in °F, BP, pulse, resp. rate, SpO₂, O₂ support), six system exams, significant findings, diagnostics  
 **R:** immediate treatment, nursing care, team communication, expected discharge, follow-up, home care  
 
 | ID | Flow | Steps | Expected |
