@@ -1,7 +1,7 @@
 from datetime import datetime, date, time
 from typing import Any
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.models import (
     Role,
@@ -14,6 +14,7 @@ from app.models import (
     TaskStatus,
     Sex,
 )
+from app.vitals import check_vitals
 
 
 class Token(BaseModel):
@@ -158,6 +159,7 @@ class VitalsIn(BaseModel):
     pr: int | None = None
     rr: int | None = None
     spo2: int | None = None
+    o2_support: str | None = None
     recorded_at: str | None = None
 
 
@@ -189,6 +191,11 @@ class HandoverUpdate(BaseModel):
     home_care_needs: str | None = None
     risk_level: RiskLevel | None = None
     risk_override_reason: str | None = None
+
+    @field_validator("vitals")
+    @classmethod
+    def _vitals_ok(cls, value: dict | None) -> dict | None:
+        return check_vitals(value)
 
 
 class ReviewIn(BaseModel):

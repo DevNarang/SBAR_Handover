@@ -32,6 +32,31 @@ const SYSTEMS = [
 
 const TABS = ["S", "B", "A", "R"] as const;
 
+type Vitals = {
+  temp?: number | null; // °C; shown and typed in °F
+  bp_systolic?: number | null;
+  bp_diastolic?: number | null;
+  pr?: number | null;
+  rr?: number | null;
+  spo2?: number | null;
+  o2_support?: string | null;
+  recorded_at?: string;
+};
+
+const VITALS = [
+  ["bp_systolic", "BP Systolic (mmHg)"],
+  ["bp_diastolic", "BP Diastolic (mmHg)"],
+  ["pr", "Pulse Rate (beats/min)"],
+  ["rr", "Resp. Rate (breaths/min)"],
+] as const;
+
+const O2_SUPPORT_OPTIONS = ["Room air"];
+
+const TEMP_F_MIN = 77;
+const TEMP_F_MAX = 113;
+const cToF = (c: number) => Math.round((c * 1.8 + 32) * 10) / 10;
+const fToC = (f: number) => Math.round(((f - 32) / 1.8) * 100) / 100;
+
 export default function HandoverForm() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -182,7 +207,8 @@ export default function HandoverForm() {
   if (!h) return <p className="muted">Loading SBAR…</p>;
   const readOnly = h.can_edit === false;
   const p = h.patient;
-  const vitals = (h.vitals as Record<string, number>) || {};
+  const vitals = (h.vitals as Vitals) || {};
+  const withVital = (patch: Vitals): Vitals => ({ ...vitals, ...patch, recorded_at: nowIstIso() });
   const exams = (h.system_exams as Record<string, { status: string; notes: string }>) || {};
   const reviewer = ["super_admin", "nursing_supervisor", "hod", "nursing_superintendent", "medical_superintendent"].includes(user?.role || "");
 
@@ -373,20 +399,34 @@ export default function HandoverForm() {
       {tab === "A" && (
         <div className="card stack">
           <div className="row">
-            {(["temp", "bp_systolic", "bp_diastolic", "pr", "rr", "spo2"] as const).map((k) => (
+            <TempField celsius={vitals.temp} onChange={(temp) => setH({ ...h, vitals: withVital({ temp }) })} onCommit={() => void save({ vitals })} />
+            {VITALS.map(([k, label]) => (
               <div className="field" key={k}>
-                <label>{k.replace("_", " ").toUpperCase()}</label>
+                <label>{label}</label>
                 <input
                   type="number"
                   value={vitals[k] ?? ""}
-                  onChange={(e) => {
-                    const next = { ...vitals, [k]: e.target.value === "" ? null : Number(e.target.value), recorded_at: nowIstIso() };
-                    setH({ ...h, vitals: next });
-                  }}
+                  onChange={(e) => setH({ ...h, vitals: withVital({ [k]: e.target.value === "" ? null : Number(e.target.value) }) })}
                   onBlur={() => save({ vitals })}
                 />
               </div>
             ))}
+            <div>
+              <div className="field">
+                <label>SpO₂ (%)</label>
+                <input
+                  type="number"
+                  value={vitals.spo2 ?? ""}
+                  onChange={(e) => setH({ ...h, vitals: withVital({ spo2: e.target.value === "" ? null : Number(e.target.value) }) })}
+                  onBlur={() => save({ vitals })}
+                />
+              </div>
+              <O2SupportField
+                value={vitals.o2_support || ""}
+                onChange={(o2_support) => patchLocal({ vitals: withVital({ o2_support }) })}
+                onCommit={(o2_support) => void save({ vitals: withVital({ o2_support: o2_support.trim() || null }) })}
+              />
+            </div>
           </div>
           {SYSTEMS.map((sys) => {
             const ex = exams[sys] || { status: "normal", notes: "" };
@@ -504,6 +544,91 @@ function EscalateButton({ handoverId }: { handoverId: number }) {
         </div>
       )}
     </>
+  );
+}
+
+function TempField({
+  celsius,
+  onChange,
+  onCommit,
+}: {
+  celsius?: number | null;
+  onChange: (celsius: number | null) => void;
+  onCommit: () => void;
+}) {
+  // Keep what is being typed, so converting units never rewrites it mid-entry.
+  const [draft, setDraft] = useState<string | null>(null);
+  const inRange = (f: number) => f >= TEMP_F_MIN && f <= TEMP_F_MAX;
+  const [invalid, setInvalid] = useState(false);
+  return (
+    <div className="field">
+      <label>Temp (°F)</label>
+      <input
+        type="number"
+        step="0.1"
+        value={draft ?? (celsius == null ? "" : cToF(celsius))}
+        onChange={(e) => {
+          const text = e.target.value;
+          setDraft(text);
+          setInvalid(false);
+          onChange(text !== "" && inRange(Number(text)) ? fToC(Number(text)) : null);
+        }}
+        onBlur={() => {
+          const bad = draft !== null && draft !== "" && !inRange(Number(draft));
+          setInvalid(bad);
+          if (!bad) setDraft(null);
+          onCommit();
+        }}
+      />
+      {invalid && (
+        <span className="error">
+          Not saved. Enter the temperature in °F, between {TEMP_F_MIN} and {TEMP_F_MAX}.
+        </span>
+      )}
+    </div>
+  );
+}
+
+function O2SupportField({
+  value,
+  onChange,
+  onCommit,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onCommit: (value: string) => void;
+}) {
+  const listed = O2_SUPPORT_OPTIONS.includes(value);
+  const [other, setOther] = useState(value !== "" && !listed);
+  return (
+    <div className="field">
+      <label>O₂ Support</label>
+      <select
+        value={other ? "other" : value}
+        onChange={(e) => {
+          const isOther = e.target.value === "other";
+          setOther(isOther);
+          onCommit(isOther ? "" : e.target.value);
+        }}
+      >
+        <option value="">Select</option>
+        {O2_SUPPORT_OPTIONS.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+        <option value="other">Other (specify)</option>
+      </select>
+      {other && (
+        <input
+          placeholder="Specify O₂ support"
+          maxLength={120}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={(e) => onCommit(e.target.value)}
+        />
+      )}
+    </div>
   );
 }
 
