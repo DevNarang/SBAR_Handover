@@ -43,20 +43,25 @@ def gemini_enabled() -> bool:
     return bool(_google_key())
 
 
-def _gemini_generate(parts: list[dict], temperature: float = 0.2) -> str:
+def _gemini_generate(
+    parts: list[dict],
+    temperature: float = 0.2,
+    *,
+    system: str | None = None,
+    schema: dict | None = None,
+    timeout: float = 60.0,
+) -> str:
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{settings.gemini_model}:generateContent"
     )
-    resp = httpx.post(
-        url,
-        params={"key": _google_key()},
-        json={
-            "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": temperature},
-        },
-        timeout=60.0,
-    )
+    config: dict = {"temperature": temperature}
+    if schema:
+        config |= {"responseMimeType": "application/json", "responseSchema": schema}
+    body: dict = {"contents": [{"role": "user", "parts": parts}], "generationConfig": config}
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    resp = httpx.post(url, params={"key": _google_key()}, json=body, timeout=timeout)
     if resp.status_code >= 400:
         raise RuntimeError(f"Gemini HTTP {resp.status_code}: {resp.text[:400]}")
     data = resp.json()

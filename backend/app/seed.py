@@ -24,6 +24,7 @@ from app.models import (
     Handover,
     HandoverStatus,
     RiskLevel,
+    AiReport,
     AiUsageLog,
     WardShiftSignoff,
     AuditLog,
@@ -848,6 +849,7 @@ def _purge_demo_wards(db: Session) -> None:
     db.query(UserWardAssignment).filter(UserWardAssignment.ward_id.in_(ids)).delete(synchronize_session=False)
     db.query(ShiftAssignment).filter(ShiftAssignment.ward_id.in_(ids)).delete(synchronize_session=False)
     db.query(WardShiftSignoff).filter(WardShiftSignoff.ward_id.in_(ids)).delete(synchronize_session=False)
+    db.query(AiReport).filter(AiReport.ward_id.in_(ids)).delete(synchronize_session=False)
     db.query(Admission).filter(Admission.ward_id.in_(ids)).delete(synchronize_session=False)
     for ward in wards:
         db.delete(ward)
@@ -856,6 +858,7 @@ def _purge_demo_wards(db: Session) -> None:
 
 def clear_clinical_data(db: Session) -> None:
     """Remove patients and all shift/handover work. Staff, wards, and logins stay."""
+    db.query(AiReport).delete()
     db.query(AiUsageLog).delete()
     db.query(Escalation).delete()
     db.query(Task).delete()

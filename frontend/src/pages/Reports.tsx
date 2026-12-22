@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 
 type WardRow = { name: string; completion_pct: number; signed_off: boolean; critical: number };
-type AiStats = { generated: number; applied: number; corrected: number; override_rate: number; use_rate: number };
+type AiStats = { generated: number; applied: number; corrected: number; override_rate: number; use_rate: number; assistant: { patient: number; ward: number; pdf: number; flagged: number } };
 
 export default function Reports() {
   const [data, setData] = useState<{ wards: WardRow[]; shift_type: string; shift_date: string } | null>(null);
@@ -42,6 +42,13 @@ export default function Reports() {
             <h3>Correction rate</h3>
             <div className="stat">{ai.override_rate}%</div>
             <p className="muted">Use rate {ai.use_rate}%</p>
+          </div>
+          <div className="card">
+            <h3>AI Assistant summaries</h3>
+            <div className="stat">{ai.assistant.patient + ai.assistant.ward}</div>
+            <p className="muted">
+              {ai.assistant.patient} patient · {ai.assistant.ward} ward · {ai.assistant.flagged} mistakes reported
+            </p>
           </div>
         </div>
       )}

@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.database import Base, engine, SessionLocal
-from app.routers import auth, admin, clinical, handovers, ops, roster, approvals, notifications
+from app.routers import auth, admin, clinical, handovers, ops, roster, approvals, notifications, assistant
 from app.seed import seed_if_empty
 
 Base.metadata.create_all(bind=engine)
@@ -134,6 +134,7 @@ def _mount_api(prefix: str = "") -> None:
     app.include_router(roster.router, prefix=prefix)
     app.include_router(approvals.router, prefix=prefix)
     app.include_router(notifications.router, prefix=prefix)
+    app.include_router(assistant.router, prefix=prefix)
 
 
 def resolve_ui_dir() -> Path | None:

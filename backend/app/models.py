@@ -375,6 +375,28 @@ class AiUsageLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
 
 
+class AiReport(Base):
+    __tablename__ = "ai_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scope: Mapped[str] = mapped_column(String(16))  # patient | ward
+    ward_id: Mapped[int] = mapped_column(ForeignKey("wards.id"), index=True)
+    admission_id: Mapped[int | None] = mapped_column(ForeignKey("admissions.id"), nullable=True)
+    shift_type: Mapped[ShiftType] = mapped_column(Enum(ShiftType))
+    shift_date: Mapped[date] = mapped_column(Date)
+    question: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result: Mapped[dict] = mapped_column(JSON)
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    provider: Mapped[str] = mapped_column(String(16))
+    data_as_of: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
+    flagged_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    ward: Mapped[Ward] = relationship()
+    created_by: Mapped[User] = relationship()
+
+
 class LoginAttempt(Base):
     __tablename__ = "login_attempts"
 
