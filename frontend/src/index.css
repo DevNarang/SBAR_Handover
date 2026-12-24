@@ -368,3 +368,53 @@ tr:last-child td { border-bottom: 0; }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
   .row { grid-template-columns: 1fr; }
 }
+
+/* Global patient search */
+.global-bar { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+.psearch { position: relative; width: 340px; max-width: 100%; }
+.psearch-field {
+  display: flex; align-items: center; gap: 8px; height: var(--touch); padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg-elev); color: var(--muted);
+}
+.psearch-field.focus { border: 2px solid var(--teal); padding: 0 11px; box-shadow: 0 0 0 3px var(--teal-soft); }
+.psearch-icon { width: 18px; height: 18px; flex: none; }
+.psearch-field input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit;
+  -webkit-appearance: none; appearance: none;
+}
+.psearch-field input::-webkit-search-cancel-button { display: none; }
+.psearch-key { border: 1px solid var(--line); border-radius: 6px; padding: 0 7px; font-size: 12px; color: var(--muted); }
+.psearch-panel {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 500px; max-width: calc(100vw - 32px);
+  background: var(--bg-elev); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14); overflow: hidden;
+}
+.psearch-note { margin: 0; padding: 16px; color: var(--muted); font-size: 14px; }
+.psearch-head, .psearch-foot {
+  display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px;
+  font-size: 12px; color: var(--muted); background: var(--bg);
+}
+.psearch-head { border-bottom: 1px solid var(--line); }
+.psearch-foot { border-top: 1px solid var(--line); align-items: center; }
+.psearch-link { border: 0; background: none; color: var(--teal); font-weight: 600; cursor: pointer; font-size: 13px; }
+.psearch-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding: 12px 14px; cursor: pointer;
+  border-bottom: 1px solid var(--line); align-items: start;
+}
+.psearch-row.active { background: var(--teal-soft); }
+.psearch-main { display: grid; gap: 2px; min-width: 0; }
+.psearch-main span { font-size: 13px; color: var(--muted); }
+.psearch-main mark { background: transparent; color: var(--teal); font-weight: 700; text-decoration: underline; }
+.psearch-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.psearch-why { font-size: 13px; color: var(--muted); }
+.psearch-actions .btn { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.psearch-skel { padding: 12px 14px; display: grid; gap: 8px; }
+.psearch-skel span { height: 14px; border-radius: 6px; background: var(--line); opacity: 0.6; animation: psPulse 1.2s ease-in-out infinite; }
+.psearch-skel .psearch-note { padding: 0; }
+@keyframes psPulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .psearch-skel span { animation: none; } }
+@media (max-width: 860px) {
+  .global-bar { justify-content: stretch; }
+  .psearch { width: 100%; }
+  .psearch-panel { width: 100%; right: 0; }
+}
