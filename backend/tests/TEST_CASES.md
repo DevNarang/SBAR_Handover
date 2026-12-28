@@ -68,6 +68,10 @@ Use an approved outgoing nurse and a different rostered incoming nurse on the sa
 | PAT-04 | Transfer | Transfer to another ward/bed | Old admission transferred; new active admission |
 | PAT-05 | Discharge | Discharge | Drops off active board; no new handover required |
 | PAT-06 | Visibility | Officer admits to a ward they do not cover | Forbidden |
+| PAT-07 | Search | Type 2+ letters of a name, MRN or bed in the top-right box | Admitted patients in the user’s wards only, with ward, bed and SBAR status |
+| PAT-08 | Search, no SBAR yet | Rostered nurse presses Enter on that patient, then **Start SBAR** | Enter creates nothing; only the button starts a draft |
+| PAT-09 | Search, cannot write | Supervisor or HOD finds a patient without an SBAR | No Start button; the reason is shown |
+| PAT-10 | Search privacy | Search a name, then read the server log | Name does not appear |
 
 ---
 

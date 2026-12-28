@@ -351,3 +351,30 @@ class AssistantReport(AssistantListItem):
     facts: dict
     narrative: AssistantNarrative
     sources: list[AssistantSource]
+
+
+class PatientSearchIn(BaseModel):
+    q: str = Field(default="", max_length=80)
+    limit: int = Field(default=6, ge=1, le=20)
+
+
+class PatientSearchHit(BaseModel):
+    admission_id: int
+    patient_id: int
+    name: str
+    age: int
+    sex: str
+    mrn: str | None
+    ward_id: int
+    ward_name: str
+    bed_number: str
+    risk_level: str | None = None
+    handover_id: int | None = None
+    handover_status: str | None = None
+    start_blocked: str | None = None  # why this user cannot start a missing SBAR
+
+
+class PatientSearchOut(BaseModel):
+    query: str
+    total: int
+    results: list[PatientSearchHit]

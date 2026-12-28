@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "./auth";
+import PatientSearch from "./PatientSearch";
 import { api, HOSPITAL_WIDE_ROLES, ROLE_LABEL, TOP_VIEWER_ROLES } from "./api";
 
 type NavItem = { to: string; label: string; roles: string[] | null };
@@ -180,6 +181,9 @@ export default function Layout() {
         </nav>
       </aside>
       <main className="main">
+        <div className="global-bar">
+          <PatientSearch />
+        </div>
         <Outlet />
       </main>
     </div>
